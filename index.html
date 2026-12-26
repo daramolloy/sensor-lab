@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Sensor Lab: what the camera does to what the AI sees</title>
+  <meta name="description" content="Lens blur, sensor noise, ISP tuning and rain simulated on the GPU in your browser, with a live object detector reading the result." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='8' height='8' fill='%23e11d48'/%3E%3Crect x='8' width='8' height='8' fill='%2316a34a'/%3E%3Crect y='8' width='8' height='8' fill='%2316a34a'/%3E%3Crect x='8' y='8' width='8' height='8' fill='%232563eb'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <a class="skip" href="#controls">Skip to controls</a>
+  <header class="top">
+    <div class="brand">
+      <span class="bayer" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <div>
+        <h1>Sensor Lab</h1>
+        <p class="tag">What the camera does to what the AI sees</p>
+      </div>
+    </div>
+    <div class="status" aria-live="polite">
+      <span class="chip" id="gpu-chip" title="Image pipeline backend">GPU …</span>
+      <span class="chip" id="det-chip" title="Detector backend">Detector …</span>
+      <a class="chip link" href="./credits.html">Credits &amp; licences</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage" aria-label="Camera output">
+      <div class="viewer" id="viewer">
+        <canvas id="gpu" aria-label="Simulated camera output" role="img"></canvas>
+        <canvas id="orig" aria-hidden="true" hidden></canvas>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+        <div class="drop-hint" id="drop-hint" hidden>Drop an image. It is processed on this device and never uploaded.</div>
+        <div class="loading" id="loading">Loading the camera and the detector…</div>
+      </div>
+      <div class="viewer-bar">
+        <div class="toggles" role="group" aria-label="View">
+          <label><input type="checkbox" id="show-boxes" checked /> Detections</label>
+          <label><input type="checkbox" id="show-gt" /> Ground truth</label>
+          <label><input type="checkbox" id="split" /> Compare with original</label>
+          <label><input type="checkbox" id="live" /> Live noise</label>
+        </div>
+        <div class="times mono" id="times" aria-live="off"></div>
+      </div>
+
+      <div class="samples" role="group" aria-label="Sample images">
+        <div class="thumbs" id="thumbs"></div>
+        <label class="own">
+          <input type="file" id="file" accept="image/*" />
+          <span>Your image</span>
+        </label>
+      </div>
+
+      <section class="presets" aria-labelledby="presets-h">
+        <h2 id="presets-h">Stories</h2>
+        <div class="preset-row" id="presets" role="radiogroup" aria-label="Presets"></div>
+        <p class="story" id="story" aria-live="polite"></p>
+      </section>
+
+      <section class="results" aria-labelledby="results-h">
+        <h2 id="results-h">What the detector sees</h2>
+        <div class="tiles" id="tiles" aria-live="polite"></div>
+        <div class="history">
+          <figure>
+            <figcaption>Mean confidence, last 40 runs</figcaption>
+            <canvas id="hist-conf" role="img" aria-label="Mean confidence history chart"></canvas>
+          </figure>
+          <figure>
+            <figcaption id="hist-recall-cap">Recall against ground truth (IoU 0.5)</figcaption>
+            <canvas id="hist-recall" role="img" aria-label="Recall history chart"></canvas>
+          </figure>
+        </div>
+        <p class="legend"><span class="key k1"></span> this camera <span class="key k2"></span> clean reference image</p>
+        <details class="table-view">
+          <summary>Table of recent runs</summary>
+          <table><thead><tr><th>#</th><th>Boxes</th><th>Mean conf.</th><th>Recall vs GT</th><th>Agreement with clean</th></tr></thead><tbody id="runs"></tbody></table>
+        </details>
+      </section>
+    </section>
+
+    <aside class="panel" id="controls" aria-label="Camera controls"></aside>
+  </main>
+
+  <footer class="foot">
+    <p>All processing runs in your browser. Detector: YOLOX-nano (Megvii, Apache-2.0) on ONNX Runtime Web. Images: COCO 2017, CC BY 2.0. <a href="./credits.html">Credits</a>.</p>
+  </footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

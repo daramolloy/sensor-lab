@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Sensor Lab: credits and licences</title>
+</head>
+<body>
+  <main class="page">
+    <p><a href="./">← Back to the lab</a></p>
+    <h1>Credits and licences</h1>
+    <p>Everything on this page runs in your browser. Images you drop in are processed on your device and never uploaded.</p>
+
+    <h2>Object detector</h2>
+    <p><strong>YOLOX-nano</strong> by Megvii (Ge et al., 2021, <a href="https://arxiv.org/abs/2107.08430">YOLOX: Exceeding YOLO Series in 2021</a>), the official ONNX export from the
+      <a href="https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0">YOLOX 0.1.1rc0 release</a>, trained on COCO.
+      Licence: <a href="https://github.com/Megvii-BaseDetection/YOLOX/blob/main/LICENSE">Apache License 2.0</a>. The model file is unmodified (3.7 MB, 0.91 M parameters, 416 × 416 input).</p>
+
+    <h2>Runtime and libraries</h2>
+    <ul>
+      <li><a href="https://onnxruntime.ai/">ONNX Runtime Web</a> (Microsoft), MIT licence.</li>
+      <li><a href="https://rsms.me/inter/">Inter</a> (Rasmus Andersson) and <a href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a>, SIL Open Font License 1.1, via Fontsource.</li>
+      <li><a href="https://vitejs.dev/">Vite</a> and TypeScript (MIT, Apache-2.0) at build time only.</li>
+    </ul>
+
+    <h2>Methods</h2>
+    <ul>
+      <li>Unprocessing: T. Brooks, B. Mildenhall, T. Xue, J. Chen, D. Sharlet, J. T. Barron, <a href="https://arxiv.org/abs/1811.11127">Unprocessing Images for Learned Raw Denoising</a>, CVPR 2019.</li>
+      <li>Demosaicking: H. S. Malvar, L. He, R. Cutler, High-quality linear interpolation for demosaicing of Bayer-patterned color images, ICASSP 2004.</li>
+      <li>Implementation in this repository: original code, MIT licence.</li>
+    </ul>
+
+    <h2>Sample images</h2>
+    <p>From the <a href="https://cocodataset.org/">COCO 2017 validation set</a> (T.-Y. Lin et al., Microsoft COCO: Common Objects in Context, ECCV 2014), ground-truth boxes from the COCO annotations (CC BY 4.0, COCO Consortium).
+      Each photo was published on Flickr under the <a href="https://creativecommons.org/licenses/by/2.0/">Creative Commons Attribution 2.0</a> licence; COCO records the licence and the Flickr photo id but not the photographer's name, so each entry links to the original Flickr photo for attribution. Images are unmodified apart from display scaling.</p>
+    <ul class="credit-list" id="credits"></ul>
+  </main>
+  <script type="module" src="/src/credits.ts"></script>
+</body>
+</html>

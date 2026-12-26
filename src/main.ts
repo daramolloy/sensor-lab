@@ -1,0 +1,474 @@
+import '@fontsource-variable/inter';
+import '@fontsource/jetbrains-mono/400.css';
+import './style.css';
+import { createGpu, type Gpu } from './gpu/backend';
+import { Pipeline, type Stage } from './pipeline/render';
+import { DEFAULTS, PRESETS, type Params, clone } from './pipeline/params';
+import { makePsf, mtfFromKernel } from './pipeline/math';
+import { createDetector, type Detector } from './detect/yolox';
+import { type Box, match, meanScore } from './detect/metrics';
+import { drawHistory, drawMtf, drawPsf, cssVar } from './ui/charts';
+import samples from './data/samples.json';
+
+interface Sample { id: string; title: string; alt: string; file: string; width: number; height: number; gt: { cls: string; box: number[] }[] }
+const SAMPLES = samples as Sample[];
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const params: Params = clone(DEFAULTS);
+const BASE = import.meta.env.BASE_URL;
+const query = new URLSearchParams(location.search);
+
+let gpu: Gpu;
+let pipe: Pipeline | null = null;
+let detector: Detector | null = null;
+let current: { sample: Sample | null; w: number; h: number; scale: number; clean: Box[] | null; gt: Box[] } | null = null;
+let lastBoxes: Box[] = [];
+const history: { conf: number; recall: number | null; agree: number; count: number }[] = [];
+let renderQueued = false;
+let detectQueued = false;
+let detecting = false;
+let pipeMs = 0;
+let detMs = 0;
+let activePreset = 'clean';
+
+// ---------- controls ----------
+
+type Ctl =
+  | { kind: 'range'; path: string; label: string; min: number; max: number; step: number; unit?: string; fmt?: (v: number) => string; help?: string }
+  | { kind: 'check'; path: string; label: string; help?: string }
+  | { kind: 'select'; path: string; label: string; options: [string, string][] };
+
+interface Section { id: keyof Params; title: string; stage: Stage; controls: Ctl[]; extra?: string; open?: boolean }
+
+const SECTIONS: Section[] = [
+  {
+    id: 'weather', title: 'Weather', stage: 'scene', controls: [
+      { kind: 'range', path: 'rain', label: 'Rain streaks', min: 0, max: 1, step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+      { kind: 'range', path: 'angle', label: 'Wind angle', min: -40, max: 40, step: 1, unit: '°' },
+      { kind: 'range', path: 'haze', label: 'Haze', min: 0, max: 0.6, step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+      { kind: 'range', path: 'drops', label: 'Drops on the lens', min: 0, max: 40, step: 1 },
+      { kind: 'range', path: 'dropSize', label: 'Drop size', min: 1, max: 10, step: 0.1, unit: '% width' },
+    ],
+  },
+  {
+    id: 'optics', title: 'Lens', stage: 'scene', open: true, extra: 'optics', controls: [
+      { kind: 'range', path: 'defocus', label: 'Defocus (disc radius)', min: 0, max: 8, step: 0.1, unit: ' px' },
+      { kind: 'range', path: 'sigma', label: 'Aberration (Gaussian σ)', min: 0, max: 4, step: 0.05, unit: ' px' },
+      { kind: 'range', path: 'chromaLong', label: 'Axial colour (R/B defocus)', min: 0, max: 3, step: 0.1, unit: ' px' },
+      { kind: 'range', path: 'chromaLat', label: 'Lateral colour (R/B scale)', min: -8, max: 8, step: 0.5, fmt: (v) => `${v.toFixed(1)}‰` },
+    ],
+  },
+  {
+    id: 'sensor', title: 'Sensor', stage: 'sensor', controls: [
+      { kind: 'range', path: 'light', label: 'Scene light', min: -2.5, max: 0, step: 0.05, fmt: (v) => `${(Math.pow(10, v) * 100).toPrecision(2)}% daylight` },
+      { kind: 'range', path: 'exposureEv', label: 'Exposure', min: -2, max: 3, step: 0.1, unit: ' EV' },
+      { kind: 'range', path: 'gain', label: 'Analog gain', min: 1, max: 32, step: 0.5, fmt: (v) => `×${v}` },
+      { kind: 'range', path: 'fullWell', label: 'Full well', min: 2000, max: 40000, step: 500, unit: ' e⁻' },
+      { kind: 'range', path: 'readNoise', label: 'Read noise', min: 0, max: 20, step: 0.1, unit: ' e⁻' },
+      { kind: 'range', path: 'blackLevel', label: 'Black level', min: 0, max: 256, step: 1, unit: ' DN₁₀' },
+      { kind: 'range', path: 'bits', label: 'Bit depth', min: 6, max: 14, step: 1, unit: ' bit' },
+      { kind: 'check', path: 'shot', label: 'Shot noise' },
+      { kind: 'check', path: 'read', label: 'Read noise on' },
+    ],
+  },
+  {
+    id: 'isp', title: 'ISP', stage: 'isp', open: true, controls: [
+      { kind: 'check', path: 'black', label: 'Black level subtraction' },
+      { kind: 'select', path: 'demosaic', label: 'Demosaic', options: [['none', 'Off (raw mosaic)'], ['bilinear', 'Bilinear'], ['mhc', 'Malvar-He-Cutler']] },
+      { kind: 'check', path: 'wb', label: 'White balance' },
+      { kind: 'range', path: 'wbShift', label: 'WB shift (cool to warm)', min: -1, max: 1, step: 0.02, fmt: (v) => v.toFixed(2) },
+      { kind: 'check', path: 'autoGain', label: 'Auto digital gain' },
+      { kind: 'range', path: 'gainEv', label: 'Extra digital gain', min: -2, max: 2, step: 0.1, unit: ' EV' },
+      { kind: 'check', path: 'ccm', label: 'Colour correction matrix' },
+      { kind: 'range', path: 'ccmStrength', label: 'CCM strength', min: 0, max: 1.5, step: 0.05, fmt: (v) => v.toFixed(2) },
+      { kind: 'check', path: 'denoise', label: 'Denoise (bilateral)' },
+      { kind: 'range', path: 'denoiseStrength', label: 'Denoise strength', min: 0, max: 1, step: 0.05, fmt: (v) => v.toFixed(2) },
+      { kind: 'range', path: 'denoiseRange', label: 'Edge threshold', min: 0.01, max: 0.3, step: 0.005, fmt: (v) => v.toFixed(3) },
+      { kind: 'check', path: 'sharpen', label: 'Sharpen (unsharp mask)' },
+      { kind: 'range', path: 'sharpenAmount', label: 'Sharpen amount', min: 0, max: 4, step: 0.05, fmt: (v) => v.toFixed(2) },
+      { kind: 'range', path: 'sharpenRadius', label: 'Sharpen radius', min: 0.5, max: 3, step: 0.1, unit: ' px' },
+      { kind: 'check', path: 'tone', label: 'Tone curve' },
+      { kind: 'check', path: 'gamma', label: 'sRGB gamma' },
+      { kind: 'range', path: 'contrast', label: 'Contrast', min: 0.5, max: 2, step: 0.01, fmt: (v) => v.toFixed(2) },
+      { kind: 'range', path: 'saturation', label: 'Saturation', min: 0, max: 2, step: 0.01, fmt: (v) => v.toFixed(2) },
+    ],
+  },
+];
+
+const inputs: { sec: Section; ctl: Ctl; el: HTMLInputElement | HTMLSelectElement; out?: HTMLOutputElement }[] = [];
+
+function getVal(sec: Section, path: string): unknown { return (params[sec.id] as Record<string, unknown>)[path]; }
+function setVal(sec: Section, path: string, v: unknown) { (params[sec.id] as Record<string, unknown>)[path] = v; }
+
+function fmt(ctl: Ctl & { kind: 'range' }, v: number) {
+  return ctl.fmt ? ctl.fmt(v) : `${Number.isInteger(ctl.step) ? v.toFixed(0) : v.toFixed(ctl.step < 0.1 ? 2 : 1)}${ctl.unit ?? ''}`;
+}
+
+function buildPanel() {
+  const panel = $('controls');
+  for (const sec of SECTIONS) {
+    const det = document.createElement('details');
+    det.className = 'sec';
+    det.open = sec.open ?? window.innerWidth > 900;
+    const sum = document.createElement('summary');
+    sum.innerHTML = `<h2>${sec.title}</h2>`;
+    det.append(sum);
+    if (sec.extra === 'optics') {
+      const ex = document.createElement('div');
+      ex.className = 'optics-viz';
+      ex.innerHTML = `
+        <figure><figcaption>PSF</figcaption><canvas id="psf" role="img" aria-label="Point spread function"></canvas></figure>
+        <figure><figcaption>Lens MTF <span class="mono" id="mtf50"></span></figcaption><canvas id="mtf" role="img" aria-label="MTF curve"></canvas></figure>`;
+      det.append(ex);
+    }
+    const body = document.createElement('div');
+    body.className = 'ctls';
+    for (const ctl of sec.controls) {
+      const id = `c-${sec.id}-${ctl.path}`;
+      const row = document.createElement('div');
+      row.className = `ctl ${ctl.kind}`;
+      if (ctl.kind === 'range') {
+        row.innerHTML = `<label for="${id}">${ctl.label}</label><output for="${id}" class="mono"></output>
+          <input type="range" id="${id}" min="${ctl.min}" max="${ctl.max}" step="${ctl.step}" />`;
+        const el = row.querySelector('input')!;
+        const out = row.querySelector('output')!;
+        el.addEventListener('input', () => { setVal(sec, ctl.path, parseFloat(el.value)); out.value = fmt(ctl, parseFloat(el.value)); changed(sec.stage); });
+        inputs.push({ sec, ctl, el, out });
+      } else if (ctl.kind === 'check') {
+        row.innerHTML = `<label><input type="checkbox" id="${id}" /> ${ctl.label}</label>`;
+        const el = row.querySelector('input')!;
+        el.addEventListener('change', () => { setVal(sec, ctl.path, el.checked); changed(sec.stage); });
+        inputs.push({ sec, ctl, el });
+      } else {
+        row.innerHTML = `<label for="${id}">${ctl.label}</label><select id="${id}">${ctl.options.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`;
+        const el = row.querySelector('select')!;
+        el.addEventListener('change', () => { setVal(sec, ctl.path, el.value); changed(sec.stage); });
+        inputs.push({ sec, ctl, el });
+      }
+      body.append(row);
+    }
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'reset';
+    reset.textContent = `Reset ${sec.title.toLowerCase()}`;
+    reset.addEventListener('click', () => { Object.assign(params[sec.id], clone(DEFAULTS)[sec.id]); syncInputs(); changed(sec.stage); });
+    body.append(reset);
+    det.append(body);
+    panel.append(det);
+  }
+}
+
+function syncInputs() {
+  for (const { sec, ctl, el, out } of inputs) {
+    const v = getVal(sec, ctl.path);
+    if (ctl.kind === 'check') (el as HTMLInputElement).checked = !!v;
+    else el.value = String(v);
+    if (out && ctl.kind === 'range') out.value = fmt(ctl, v as number);
+  }
+}
+
+function buildPresets() {
+  const row = $('presets');
+  for (const p of PRESETS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'preset';
+    b.setAttribute('role', 'radio');
+    b.dataset.id = p.id;
+    b.textContent = p.name;
+    b.addEventListener('click', () => applyPreset(p.id));
+    row.append(b);
+  }
+}
+
+function applyPreset(id: string) {
+  const p = PRESETS.find((x) => x.id === id)!;
+  for (const k of Object.keys(params) as (keyof Params)[]) Object.assign(params[k], clone(p.params)[k]);
+  activePreset = id;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.preset')) b.setAttribute('aria-checked', String(b.dataset.id === id));
+  $('story').textContent = p.story;
+  syncInputs();
+  changed('scene', true);
+}
+
+function changed(stage: Stage, keepPreset = false) {
+  if (!keepPreset && activePreset) {
+    activePreset = '';
+    for (const b of document.querySelectorAll<HTMLButtonElement>('.preset')) b.setAttribute('aria-checked', 'false');
+    $('story').textContent = 'Custom settings.';
+  }
+  pipe?.invalidate(stage);
+  if (stage === 'scene') updateOpticsViz();
+  queueRender();
+}
+
+function updateOpticsViz() {
+  if (!pipe) return;
+  // the pipeline builds the PSF during render; build here too so the view updates immediately
+  {
+    const psf = makePsf(params.optics);
+    const psfCanvas = document.getElementById('psf') as HTMLCanvasElement | null;
+    const mtfCanvas = document.getElementById('mtf') as HTMLCanvasElement | null;
+    if (!psfCanvas || !mtfCanvas) return;
+    drawPsf(psfCanvas, psf);
+    const mtf = mtfFromKernel(psf.channels[1], psf.size, 128);
+    drawMtf(mtfCanvas, mtf);
+    $('mtf50').textContent = `MTF50 ${mtf.mtf50 >= 0.5 ? '≥ 0.50' : mtf.mtf50.toFixed(3)} cy/px`;
+  }
+}
+
+// ---------- rendering and detection ----------
+
+const snap = document.createElement('canvas');
+const snapCtx = snap.getContext('2d', { willReadFrequently: true })!;
+
+function queueRender() {
+  if (renderQueued || !pipe) return;
+  renderQueued = true;
+  requestAnimationFrame(frame);
+}
+
+function frame() {
+  renderQueued = false;
+  if (!pipe || !current) return;
+  const t0 = performance.now();
+  if ($<HTMLInputElement>('live').checked) { pipe.seed = (pipe.seed + 1) >>> 0; pipe.invalidate('sensor'); }
+  pipe.split = -1;
+  pipe.render(params);
+  // copy in the same task: a WebGPU canvas is only readable until the frame is presented
+  snapCtx.drawImage(gpu.canvas, 0, 0);
+  gpu.sync().then(() => {
+    pipeMs = performance.now() - t0;
+    showTimes();
+  });
+  detectQueued = true;
+  runDetect();
+  if ($<HTMLInputElement>('live').checked && !reduceMotion.matches) queueRender();
+}
+
+async function runDetect() {
+  if (!detector || !current || detecting || !detectQueued) return;
+  detectQueued = false;
+  detecting = true;
+  try {
+    // detector sees the processed frame with the split line off
+    const src = document.createElement('canvas');
+    src.width = snap.width; src.height = snap.height;
+    src.getContext('2d')!.drawImage(snap, 0, 0);
+    const { boxes, ms } = await detector.detect(src, current.w, current.h);
+    detMs = ms;
+    lastBoxes = boxes;
+    record(boxes);
+    drawOverlay();
+    showTimes();
+  } finally {
+    detecting = false;
+    if (detectQueued) runDetect();
+  }
+}
+
+function gtEval(boxes: Box[]) {
+  if (!current || !current.gt.length) return null;
+  const big = current.gt.filter((g) => g.w * g.h >= 32 * 32 * current!.scale * current!.scale);
+  return match(boxes, big, 0.5);
+}
+
+function record(boxes: Box[]) {
+  if (!current) return;
+  const g = gtEval(boxes);
+  const agree = current.clean ? match(boxes, current.clean, 0.5).f1 : 0;
+  history.push({ conf: meanScore(boxes), recall: g ? g.recall : null, agree, count: boxes.length });
+  if (history.length > 200) history.shift();
+  updateResults();
+}
+
+function updateResults() {
+  if (!current) return;
+  const h = history[history.length - 1];
+  const clean = current.clean ?? [];
+  const gClean = gtEval(clean);
+  const tiles: [string, string, string][] = [
+    ['Boxes', h ? String(h.count) : '–', `clean ${clean.length}${current.gt.length ? ` · truth ${current.gt.length}` : ''}`],
+    ['Mean confidence', h ? h.conf.toFixed(2) : '–', `clean ${meanScore(clean).toFixed(2)}`],
+    ['Recall vs truth', h && h.recall !== null ? `${Math.round(h.recall * 100)}%` : 'n/a', gClean ? `clean ${Math.round(gClean.recall * 100)}%` : 'no ground truth for your image'],
+    ['Agreement with clean', h ? `${Math.round(h.agree * 100)}%` : '–', 'F1 vs clean-image boxes'],
+  ];
+  $('tiles').innerHTML = tiles.map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v mono">${v}</div><div class="s">${s}</div></div>`).join('');
+  const last = history.slice(-40);
+  drawHistory($('hist-conf'), last.map((x) => x.conf), clean.length ? meanScore(clean) : null);
+  const hasGt = current.gt.length > 0;
+  $('hist-recall-cap').textContent = hasGt ? 'Recall against ground truth (IoU 0.5)' : 'Agreement with the clean image (F1, IoU 0.5)';
+  drawHistory($('hist-recall'), last.map((x) => (hasGt ? x.recall ?? 0 : x.agree)), hasGt ? gClean?.recall ?? null : 1);
+  $('runs').innerHTML = history.slice(-10).reverse().map((x, i) =>
+    `<tr><td>${history.length - i}</td><td>${x.count}</td><td>${x.conf.toFixed(2)}</td><td>${x.recall === null ? 'n/a' : Math.round(x.recall * 100) + '%'}</td><td>${Math.round(x.agree * 100)}%</td></tr>`).join('');
+}
+
+function showTimes() {
+  $('times').textContent = `pipeline ${pipeMs.toFixed(1)} ms · detector ${detMs.toFixed(0)} ms`;
+}
+
+function drawOverlay() {
+  const ov = $<HTMLCanvasElement>('overlay');
+  const cv = gpu.canvas;
+  const rect = cv.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  ov.width = Math.round(rect.width * dpr); ov.height = Math.round(rect.height * dpr);
+  ov.style.width = `${rect.width}px`; ov.style.height = `${rect.height}px`;
+  const ctx = ov.getContext('2d')!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  if (!current) return;
+  const s = rect.width / current.w;
+  ctx.font = '600 11px "JetBrains Mono", monospace';
+  ctx.textBaseline = 'top';
+  if ($<HTMLInputElement>('show-gt').checked) {
+    ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    for (const g of current.gt) ctx.strokeRect(g.x * s, g.y * s, g.w * s, g.h * s);
+    ctx.setLineDash([]);
+  }
+  if (!$<HTMLInputElement>('show-boxes').checked) return;
+  const col = cssVar('--box');
+  for (const b of lastBoxes) {
+    ctx.lineWidth = 2; ctx.strokeStyle = col;
+    ctx.strokeRect(b.x * s, b.y * s, b.w * s, b.h * s);
+    const label = `${b.cls} ${b.score.toFixed(2)}`;
+    const tw = ctx.measureText(label).width + 8;
+    const ty = b.y * s > 16 ? b.y * s - 16 : b.y * s;
+    ctx.fillStyle = col; ctx.fillRect(b.x * s - 1, ty, tw, 16);
+    ctx.fillStyle = '#04121a'; ctx.fillText(label, b.x * s + 3, ty + 2);
+  }
+}
+
+// ---------- images ----------
+
+function maxSide() { return window.innerWidth < 700 ? 720 : 1024; }
+
+async function loadBitmap(bmp: ImageBitmap, sample: Sample | null) {
+  const scale = Math.min(1, maxSide() / Math.max(bmp.width, bmp.height));
+  // even sizes keep the Bayer pattern whole
+  const w = Math.max(2, Math.round((bmp.width * scale) / 2) * 2), h = Math.max(2, Math.round((bmp.height * scale) / 2) * 2);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const img = ctx.getImageData(0, 0, w, h);
+  pipe?.dispose();
+  pipe = new Pipeline(gpu, img);
+  snap.width = w; snap.height = h;
+  const orig = $<HTMLCanvasElement>('orig');
+  orig.width = w; orig.height = h;
+  orig.getContext('2d')!.drawImage(c, 0, 0);
+  const sx = w / bmp.width;
+  const gt: Box[] = sample ? sample.gt.map((g) => ({ x: g.box[0] * sx, y: g.box[1] * sx, w: g.box[2] * sx, h: g.box[3] * sx, cls: g.cls, score: 1 })) : [];
+  current = { sample, w, h, scale: sx, clean: null, gt };
+  history.length = 0;
+  lastBoxes = [];
+  $('viewer').style.aspectRatio = `${w} / ${h}`;
+  $('gpu').setAttribute('aria-label', `Simulated camera output: ${sample ? sample.alt : 'your image'}`);
+  for (const t of document.querySelectorAll<HTMLButtonElement>('.thumb')) t.setAttribute('aria-pressed', String(t.dataset.id === sample?.id));
+  if (detector) {
+    const { boxes } = await detector.detect(c, w, h);
+    if (current.sample === sample) current.clean = boxes;
+  }
+  pipe.invalidate('scene');
+  updateOpticsViz();
+  queueRender();
+}
+
+async function loadSample(s: Sample) {
+  const r = await fetch(BASE + s.file);
+  await loadBitmap(await createImageBitmap(await r.blob()), s);
+}
+
+async function loadFile(f: File) {
+  if (!f.type.startsWith('image/')) return;
+  await loadBitmap(await createImageBitmap(f), null);
+}
+
+function buildThumbs() {
+  const el = $('thumbs');
+  for (const s of SAMPLES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'thumb';
+    b.dataset.id = s.id;
+    b.title = s.title;
+    b.setAttribute('aria-label', `Sample: ${s.title}`);
+    b.innerHTML = `<img src="${BASE + s.file}" alt="" loading="lazy" width="96" height="64" />`;
+    b.addEventListener('click', () => loadSample(s));
+    el.append(b);
+  }
+  $<HTMLInputElement>('file').addEventListener('change', (e) => {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (f) loadFile(f);
+  });
+  const viewer = $('viewer');
+  const hint = $('drop-hint');
+  viewer.addEventListener('dragover', (e) => { e.preventDefault(); hint.hidden = false; });
+  viewer.addEventListener('dragleave', () => { hint.hidden = true; });
+  viewer.addEventListener('drop', (e) => {
+    e.preventDefault(); hint.hidden = true;
+    const f = e.dataTransfer?.files?.[0];
+    if (f) loadFile(f);
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+}
+
+// ---------- start ----------
+
+async function main() {
+  buildPanel();
+  buildPresets();
+  buildThumbs();
+  const gpuPref = (query.get('gpu') as 'webgpu' | 'webgl2' | null) ?? 'auto';
+  gpu = await createGpu($('gpu'), gpuPref);
+  gpu.canvas.id = 'gpu';
+  $('gpu-chip').textContent = `GPU ${gpu.kind === 'webgpu' ? 'WebGPU' : 'WebGL2'}`;
+  for (const id of ['show-boxes', 'show-gt']) $(id).addEventListener('change', drawOverlay);
+  $('split').addEventListener('change', () => { $('orig').hidden = !$<HTMLInputElement>('split').checked; });
+  $('live').addEventListener('change', () => queueRender());
+  window.addEventListener('resize', () => { drawOverlay(); updateResults(); updateOpticsViz(); });
+  const detPref = (query.get('ep') as 'webgpu' | 'wasm' | null) ?? 'auto';
+  const detP = createDetector(BASE + 'models/yolox_nano.onnx', detPref).then((d) => {
+    detector = d;
+    $('det-chip').textContent = `Detector ${d.backend === 'webgpu' ? 'WebGPU' : 'WASM'}`;
+    return d;
+  }).catch((e) => {
+    $('det-chip').textContent = 'Detector unavailable';
+    console.error(e);
+    return null;
+  });
+  applyPreset(query.get('preset') ?? 'clean');
+  await detP;
+  const first = SAMPLES.find((s) => s.id === query.get('sample')) ?? SAMPLES[0];
+  await loadSample(first);
+  $('loading').hidden = true;
+  document.body.dataset.ready = '1';
+}
+
+// hooks for the end-to-end tests and the screenshot script
+declare global { interface Window { __lab: unknown } }
+window.__lab = {
+  get backend() { return { gpu: gpu?.kind, detector: detector?.backend }; },
+  get boxes() { return lastBoxes; },
+  get clean() { return current?.clean; },
+  get history() { return history; },
+  get times() { return { pipeMs, detMs }; },
+  applyPreset,
+  params,
+  changed,
+  colorRoundTrip: () => pipe!.colorRoundTrip(),
+  readRaw: () => pipe!.readRaw(),
+  readScene: () => pipe!.readScene(),
+  get size() { return current ? { w: current.w, h: current.h } : null; },
+  get seed() { return pipe?.seed; },
+};
+
+reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) $<HTMLInputElement>('live').checked = false; });
+
+main().catch((e) => {
+  console.error(e);
+  $('loading').textContent = `Sorry, this browser cannot run the lab: ${(e as Error).message}`;
+});

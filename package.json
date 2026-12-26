@@ -1,0 +1,30 @@
+{
+  "name": "sensor-lab",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Sensor Lab: what the camera does to what the AI sees. Lens, sensor, ISP and rain simulated on the GPU, with a live object detector, all in the browser.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4322 --strictPort",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "test": "vitest run && npm run build && playwright test",
+    "screens": "node scripts/screens.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@webgpu/types": "^0.1.74",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource/jetbrains-mono": "^6.0.0",
+    "onnxruntime-web": "^1.31.1"
+  }
+}
