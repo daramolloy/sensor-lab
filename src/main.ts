@@ -9,6 +9,7 @@ import { type SystemMtf, blurCirclePx, fieldOfViewDeg, systemMtf } from './pipel
 import { createDetector, type Detector } from './detect/yolox';
 import { type Box, match, meanScore } from './detect/metrics';
 import { drawHistory, drawPsf, drawSystemMtf, cssVar } from './ui/charts';
+import { info as ortInfo } from './ort';
 import { createSegmenter, type SegResult, type Segmenter } from './seg/lraspp';
 import { VOC_CLASSES, VOC_PALETTE, classFractions, labelsToRgba, segScores, type SegScores } from './seg/seg';
 import samples from './data/samples.json';
@@ -635,6 +636,7 @@ window.__lab = {
   readRaw: () => pipe!.readRaw(),
   readScene: () => pipe!.readScene(),
   readDrops: () => pipe!.readDrops(),
+  get ort() { return { ...ortInfo }; },
   get size() { return current ? { w: current.w, h: current.h } : null; },
   get seed() { return pipe?.seed; },
   /** Median timings: full pipeline (from scene), ISP only, and the detector. */

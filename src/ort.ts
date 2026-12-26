@@ -7,9 +7,23 @@ export type OrtBackend = 'webgpu' | 'wasm';
 let runtime: Promise<typeof Ort> | null = null;
 let runtimeKind: 'webgpu' | 'wasm' | null = null;
 
+/** What was loaded, for the page's test hook. */
+export const info: { bundle: 'jspi' | 'wasm' | null; threads: number; isolated: boolean } = {
+  bundle: null, threads: 0, isolated: typeof self !== 'undefined' && !!self.crossOriginIsolated,
+};
+
+/**
+ * JavaScript Promise Integration (WebAssembly.Suspending). ORT runs its WebGPU EP
+ * either on JSPI (17.9 MB wasm) or on an Asyncify build (28.7 MB, over the 25 MiB
+ * per-file limit of Cloudflare Pages), so the WebGPU EP is offered only with JSPI.
+ */
+export function hasJspi(): boolean {
+  return typeof WebAssembly === 'object' && 'Suspending' in WebAssembly;
+}
+
 async function hasWebGpuAdapter(): Promise<boolean> {
   try {
-    return 'gpu' in navigator && !!(await navigator.gpu.requestAdapter());
+    return hasJspi() && 'gpu' in navigator && !!(await navigator.gpu.requestAdapter());
   } catch {
     return false;
   }
@@ -20,10 +34,12 @@ function loadRuntime(kind: 'webgpu' | 'wasm'): Promise<typeof Ort> {
   // a WebGPU bundle can also run WASM sessions, so never load both
   if (runtime && (runtimeKind === kind || runtimeKind === 'webgpu')) return runtime;
   runtimeKind = kind;
-  // The WebGPU build of the runtime is about twice the size of the WASM-only one, so load it only when it can be used.
-  runtime = (kind === 'webgpu' ? import('onnxruntime-web/webgpu') : import('onnxruntime-web/wasm')).then((ort) => {
-    // Threads need cross-origin isolation, which a static embed cannot promise.
+  // The WebGPU (JSPI) build of the runtime is larger than the WASM-only one, so load it only when it can be used.
+  runtime = (kind === 'webgpu' ? import('onnxruntime-web/jspi') : import('onnxruntime-web/wasm')).then((ort) => {
+    // Threads need cross-origin isolation (COOP/COEP headers, see public/_headers); without it, one thread.
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+    info.threads = ort.env.wasm.numThreads as number;
+    info.bundle = kind === 'webgpu' ? 'jspi' : 'wasm';
     // ORT logs node placement notes (shape ops on CPU) as console errors; keep real errors only
     ort.env.logLevel = 'error';
     return ort as typeof Ort;

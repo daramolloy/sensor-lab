@@ -15,6 +15,8 @@ npm test           # unit tests, build, Playwright end-to-end tests (chromium)
 npm run screens    # regenerate docs/screens (needs the preview running)
 ```
 
+Deployment (Cloudflare Pages, cross-origin isolation headers, 25 MiB file limit): see [DEPLOY.md](DEPLOY.md).
+
 URL parameters: `?preset=night`, `?sample=000000538364`, `?gpu=webgl2|webgpu`, `?ep=wasm|webgpu` (detector and segmenter backend).
 
 ## Pipeline
