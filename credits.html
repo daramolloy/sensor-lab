@@ -17,6 +17,13 @@
       <a href="https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0">YOLOX 0.1.1rc0 release</a>, trained on COCO.
       Licence: <a href="https://github.com/Megvii-BaseDetection/YOLOX/blob/main/LICENSE">Apache License 2.0</a>. The model file is unmodified (3.7 MB, 0.91 M parameters, 416 × 416 input).</p>
 
+    <h2>Semantic segmentation</h2>
+    <p><strong>LRASPP-MobileNetV3-Large</strong> (Howard et al., 2019, <a href="https://arxiv.org/abs/1905.02244">Searching for MobileNetV3</a>), the pretrained
+      <a href="https://pytorch.org/vision/stable/models/generated/torchvision.models.segmentation.lraspp_mobilenet_v3_large.html">torchvision</a> weights
+      (<code>COCO_WITH_VOC_LABELS_V1</code>: a COCO subset with the 20 PASCAL VOC categories plus background).
+      Licence: <a href="https://github.com/pytorch/vision/blob/main/LICENSE">BSD-3-Clause</a>. Exported to ONNX by <code>scripts/export_seg.py</code> with an argmax at the end
+      (12.9 MB, 3.2 M parameters, input resized to at most 384 px on the long side).</p>
+
     <h2>Runtime and libraries</h2>
     <ul>
       <li><a href="https://onnxruntime.ai/">ONNX Runtime Web</a> (Microsoft), MIT licence.</li>

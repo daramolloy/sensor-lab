@@ -8,6 +8,8 @@ import { makePsf, mtfFromKernel } from './pipeline/math';
 import { createDetector, type Detector } from './detect/yolox';
 import { type Box, match, meanScore } from './detect/metrics';
 import { drawHistory, drawMtf, drawPsf, cssVar } from './ui/charts';
+import { createSegmenter, type SegResult, type Segmenter } from './seg/lraspp';
+import { VOC_CLASSES, VOC_PALETTE, classFractions, labelsToRgba, segScores, type SegScores } from './seg/seg';
 import samples from './data/samples.json';
 
 interface Sample { id: string; title: string; alt: string; file: string; width: number; height: number; gt: { cls: string; box: number[] }[] }
@@ -22,9 +24,14 @@ const query = new URLSearchParams(location.search);
 let gpu: Gpu;
 let pipe: Pipeline | null = null;
 let detector: Detector | null = null;
-let current: { sample: Sample | null; w: number; h: number; scale: number; clean: Box[] | null; gt: Box[] } | null = null;
+let segmenter: Segmenter | null = null;
+let current: { sample: Sample | null; w: number; h: number; scale: number; clean: Box[] | null; gt: Box[]; segClean: SegResult | null } | null = null;
+let lastSeg: SegResult | null = null;
+let lastSegScore: SegScores | null = null;
+let segMs = 0;
+let segRuns = 0;
 let lastBoxes: Box[] = [];
-const history: { conf: number; recall: number | null; agree: number; count: number }[] = [];
+const history: { conf: number; recall: number | null; agree: number; count: number; miou: number | null; segAcc: number | null }[] = [];
 let renderQueued = false;
 let detectQueued = false;
 let detecting = false;
@@ -300,8 +307,19 @@ async function runDetect() {
     if (cur !== current) return;
     detMs = ms;
     lastBoxes = boxes;
-    record(boxes);
     drawOverlay();
+    let score: SegScores | null = null;
+    if (segmenter && segOn()) {
+      const seg = await segmenter.segment(detCanvas, cur.w, cur.h);
+      if (cur !== current) return;
+      segMs = seg.ms;
+      lastSeg = seg;
+      score = cur.segClean ? segScores(seg.labels, cur.segClean.labels) : null;
+      lastSegScore = score;
+      segRuns++;
+      drawSeg();
+    }
+    record(boxes, score);
     showTimes();
   } finally {
     detecting = false;
@@ -315,11 +333,11 @@ function gtEval(boxes: Box[]) {
   return match(boxes, big, 0.5);
 }
 
-function record(boxes: Box[]) {
+function record(boxes: Box[], seg: SegScores | null) {
   if (!current) return;
   const g = gtEval(boxes);
   const agree = current.clean ? match(boxes, current.clean, 0.5).f1 : 0;
-  history.push({ conf: meanScore(boxes), recall: g ? g.recall : null, agree, count: boxes.length });
+  history.push({ conf: meanScore(boxes), recall: g ? g.recall : null, agree, count: boxes.length, miou: seg?.miou ?? null, segAcc: seg?.pixelAcc ?? null });
   if (history.length > 200) history.shift();
   updateResults();
 }
@@ -342,11 +360,52 @@ function updateResults() {
   $('hist-recall-cap').textContent = hasGt ? 'Recall against ground truth (IoU 0.5)' : 'Agreement with the clean image (F1, IoU 0.5)';
   drawHistory($('hist-recall'), last.map((x) => (hasGt ? x.recall ?? 0 : x.agree)), hasGt ? gClean?.recall ?? null : 1);
   $('runs').innerHTML = history.slice(-10).reverse().map((x, i) =>
-    `<tr><td>${history.length - i}</td><td>${x.count}</td><td>${x.conf.toFixed(2)}</td><td>${x.recall === null ? 'n/a' : Math.round(x.recall * 100) + '%'}</td><td>${Math.round(x.agree * 100)}%</td></tr>`).join('');
+    `<tr><td>${history.length - i}</td><td>${x.count}</td><td>${x.conf.toFixed(2)}</td><td>${x.recall === null ? 'n/a' : Math.round(x.recall * 100) + '%'}</td><td>${Math.round(x.agree * 100)}%</td><td>${x.miou === null ? 'n/a' : x.miou.toFixed(2)}</td></tr>`).join('');
+  updateSegResults();
+}
+
+function segOn() { return $<HTMLInputElement>('show-seg').checked; }
+
+function updateSegResults() {
+  const h = history[history.length - 1];
+  const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)}%`);
+  const names = (r: SegResult | null | undefined) => {
+    if (!r) return '–';
+    const f = classFractions(r.labels);
+    return f.map((v, k) => [v, k] as const).filter(([v, k]) => k > 0 && v >= 0.005).sort((a, b) => b[0] - a[0]).map(([, k]) => VOC_CLASSES[k]).join(', ') || 'background only';
+  };
+  const on = segOn();
+  const tiles: [string, string, string][] = [
+    ['mIoU vs clean', on && h?.miou != null ? h.miou.toFixed(2) : '–', 'mean IoU over classes in either map'],
+    ['Pixel agreement', on ? pct(h?.segAcc) : '–', 'same label as on the clean image'],
+    ['Classes found', on && lastSeg ? names(lastSeg) : '–', `clean: ${names(current?.segClean)}`],
+    ['Segmenter', segmenter ? `${segMs.toFixed(0)} ms` : 'n/a', lastSeg ? `${lastSeg.w}×${lastSeg.h} input, ${segmenter!.backend === 'webgpu' ? 'WebGPU' : 'WASM'}` : 'LRASPP-MobileNetV3'],
+  ];
+  $('seg-tiles').innerHTML = tiles.map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v ${k === 'Classes found' ? 'small' : 'mono'}">${v}</div><div class="s">${s}</div></div>`).join('');
+  const last = history.slice(-40).filter((x) => x.miou !== null);
+  drawHistory($('hist-seg'), last.map((x) => x.miou!), 1);
+  drawHistory($('hist-segacc'), last.map((x) => x.segAcc!), 1);
+}
+
+/** Colour overlay of the latest label map, stretched over the image like the labels were computed. */
+function drawSeg() {
+  const ov = $<HTMLCanvasElement>('seg-overlay');
+  ov.hidden = !segOn() || !lastSeg;
+  const legend = $('seg-legend');
+  if (!lastSeg || !segOn()) { legend.innerHTML = ''; return; }
+  ov.width = lastSeg.w; ov.height = lastSeg.h;
+  const img = new ImageData(lastSeg.w, lastSeg.h);
+  labelsToRgba(lastSeg.labels, img.data);
+  ov.getContext('2d')!.putImageData(img, 0, 0);
+  const f = classFractions(lastSeg.labels);
+  const shown = f.map((v, k) => [v, k] as const).filter(([v, k]) => k > 0 && v > 0).sort((a, b) => b[0] - a[0]);
+  legend.innerHTML = shown.length
+    ? shown.map(([v, k]) => `<li><span class="sw" style="background: rgb(${VOC_PALETTE[k].join(',')})"></span>${VOC_CLASSES[k]} <span class="mono">${v < 0.01 ? '<1' : Math.round(v * 100)}%</span></li>`).join('')
+    : '<li>No foreground classes found</li>';
 }
 
 function showTimes() {
-  $('times').textContent = `pipeline ${pipeMs.toFixed(1)} ms · detector ${detMs.toFixed(0)} ms`;
+  $('times').textContent = `pipeline ${pipeMs.toFixed(1)} ms · detector ${detMs.toFixed(0)} ms${segmenter && segOn() ? ` · segmenter ${segMs.toFixed(0)} ms` : ''}`;
 }
 
 function drawOverlay() {
@@ -401,15 +460,22 @@ async function loadBitmap(bmp: ImageBitmap, sample: Sample | null) {
   orig.getContext('2d')!.drawImage(c, 0, 0);
   const sx = w / bmp.width;
   const gt: Box[] = sample ? sample.gt.map((g) => ({ x: g.box[0] * sx, y: g.box[1] * sx, w: g.box[2] * sx, h: g.box[3] * sx, cls: g.cls, score: 1 })) : [];
-  current = { sample, w, h, scale: sx, clean: null, gt };
+  current = { sample, w, h, scale: sx, clean: null, gt, segClean: null };
   history.length = 0;
   lastBoxes = [];
+  lastSeg = null;
+  lastSegScore = null;
+  drawSeg();
   $('viewer').style.aspectRatio = `${w} / ${h}`;
   $('gpu').setAttribute('aria-label', `Simulated camera output: ${sample ? sample.alt : 'your image'}`);
   for (const t of document.querySelectorAll<HTMLButtonElement>('.thumb')) t.setAttribute('aria-pressed', String(t.dataset.id === sample?.id));
   if (detector) {
     const { boxes } = await detector.detect(c, w, h);
     if (current.sample === sample) current.clean = boxes;
+  }
+  if (segmenter) {
+    const seg = await segmenter.segment(c, w, h);
+    if (current.sample === sample) current.segClean = seg;
   }
   pipe.invalidate('scene');
   updateOpticsViz();
@@ -477,6 +543,13 @@ async function main() {
     location.replace(`${location.pathname}?${q}`);
   });
   for (const id of ['show-boxes', 'show-gt']) $(id).addEventListener('change', drawOverlay);
+  const segOpacity = () => { $('seg-overlay').style.opacity = $<HTMLInputElement>('seg-opacity').value; };
+  $('seg-opacity').addEventListener('input', segOpacity);
+  segOpacity();
+  $('show-seg').addEventListener('change', () => {
+    drawSeg(); updateResults(); showTimes();
+    if (segOn()) { detectQueued = true; runDetect(); }
+  });
   $('split').addEventListener('change', () => { $('orig').hidden = !$<HTMLInputElement>('split').checked; });
   $('live').addEventListener('change', () => queueRender());
   window.addEventListener('resize', () => { drawOverlay(); updateResults(); updateOpticsViz(); });
@@ -490,8 +563,17 @@ async function main() {
     console.error(e);
     return null;
   });
+  const segP = createSegmenter(BASE + 'models/lraspp_mbv3.onnx', detPref).then((sg) => {
+    segmenter = sg;
+    return sg;
+  }).catch((e) => {
+    console.error(e);
+    return null;
+  });
   applyPreset(query.get('preset') ?? 'clean');
-  await detP;
+  const [d, sg] = await Promise.all([detP, segP]);
+  const kind = (b?: string) => (b === 'webgpu' ? 'WebGPU' : b === 'wasm' ? 'WASM' : 'unavailable');
+  $('det-chip').textContent = `Detector ${kind(d?.backend)} · Segmenter ${kind(sg?.backend)}`;
   const first = SAMPLES.find((s) => s.id === query.get('sample')) ?? SAMPLES[0];
   await loadSample(first);
   $('loading').hidden = true;
@@ -504,6 +586,16 @@ window.__lab = {
   get backend() { return { gpu: gpu?.kind, detector: detector?.backend }; },
   get boxes() { return lastBoxes; },
   get clean() { return current?.clean; },
+  get idle() { return !detecting && !detectQueued && !renderQueued; },
+  get seg() {
+    if (!segmenter) return null;
+    const present = (r: SegResult) => Object.fromEntries(classFractions(r.labels).map((v, k) => [VOC_CLASSES[k], v] as const).filter(([, v]) => v > 0));
+    return {
+      backend: segmenter.backend, ms: segMs, runs: segRuns, clean: !!current?.segClean,
+      size: lastSeg ? { w: lastSeg.w, h: lastSeg.h } : null,
+      last: lastSeg && lastSegScore ? { miou: lastSegScore.miou, pixelAcc: lastSegScore.pixelAcc, present: present(lastSeg) } : null,
+    };
+  },
   get history() { return history; },
   get times() { return { pipeMs, detMs }; },
   applyPreset,
@@ -534,7 +626,9 @@ window.__lab = {
     const isp = await run('isp');
     const d: number[] = [];
     for (let i = 0; i < Math.min(n, 5); i++) d.push((await detector!.detect(detCanvas, current!.w, current!.h)).ms);
-    return { full, isp, detector: med(d), size: [current!.w, current!.h], psf: pipe!.psf?.size };
+    const sgm: number[] = [];
+    if (segmenter) for (let i = 0; i < Math.min(n, 5); i++) sgm.push((await segmenter.segment(detCanvas, current!.w, current!.h)).ms);
+    return { full, isp, detector: med(d), segmenter: sgm.length ? med(sgm) : null, size: [current!.w, current!.h], psf: pipe!.psf?.size };
   },
 };
 

@@ -1,6 +1,6 @@
 ---
 title: "Sensor Lab: what the camera does to what the AI sees"
-summary: "An interactive, in-browser camera simulator. Blur the lens, starve the sensor of light, retune the ISP or make it rain, and watch a live object detector react."
+summary: "An interactive, in-browser camera simulator. Blur the lens, starve the sensor of light, retune the ISP or make it rain, and watch a live object detector and a semantic segmenter react."
 date: 2026-12-26
 tags: [image quality, ISP, optics, MTF, object detection, WebGPU]
 demo: /lab
@@ -31,6 +31,7 @@ Every frame goes through a simulated camera, on the GPU, in the browser:
 4. **Sensor.** An RGGB Bayer mosaic samples the blurred image. Scene light times exposure time sets the electron count, so a darker scene really is darker unless you expose longer or turn the gain up. Shot noise (photon statistics) is added, the pixel saturates at its full well, then analogue gain amplifies the signal ahead of the ADC, which lowers the relative read noise but clips earlier. Black level and an ADC of selectable bit depth come last. Auto exposure is an explicit toggle, off by default.
 5. **ISP.** Each stage can be switched off or tuned: black level subtraction, white balance (on the raw, before demosaicking, as real ISPs do, with every sample clipped to the white point so blown highlights stay white instead of turning magenta), demosaicking (bilinear or Malvar-He-Cutler), digital gain, colour correction matrix, bilateral denoise, tone curve and gamma, and unsharp-mask sharpening.
 6. **Detection.** YOLOX-nano runs on the output with ONNX Runtime Web (WebGPU when available, WASM otherwise). Its boxes are drawn over the image, and a live chart compares mean confidence and recall against the clean reference image and against the COCO ground-truth boxes.
+7. **Segmentation.** A small semantic segmentation network (LRASPP-MobileNetV3, 21 PASCAL VOC classes) labels every pixel of the same output. Its colour overlay has an opacity slider and a legend, and a live score compares its label map with the segmentation of the clean image (mean IoU and pixel agreement). Try blur, low light and rain and compare how the masks and the boxes degrade.
 
 Presets tell the stories: **Clean**, **Cheap lens**, **Night**, **Rain**, **Over-sharpened**, and a pair that is the heart of it, **Tuned for humans** versus **Tuned for AI**: the same dark capture, processed once to look good and once to suit the detector.
 
@@ -40,7 +41,7 @@ Presets tell the stories: **Clean**, **Cheap lens**, **Night**, **Rain**, **Over
 - One set of pipeline stages written twice, in WGSL for WebGPU and GLSL ES 3.0 for WebGL2, as full-screen passes over 32-bit float textures. The app picks WebGPU and falls back to WebGL2, including when a WebGPU device is lost.
 - A CPU reference implementation of the same maths in TypeScript, used by the unit tests. The end-to-end tests check that the GPU matches it: the colour path round-trips with a maximum error of about 4 × 10⁻⁵, and the sensor's measured noise, normalised by the model's predicted standard deviation, has mean 0.000 and variance 1.000 over 300 000 photosites.
 - Unit tests check the MTF of a Gaussian PSF against the analytic curve exp(−2π²σ²f²) to within 2 %, the first zero of the defocus disc's MTF, the shot and read noise statistics, and the demosaicking.
-- Model: [YOLOX-nano](https://github.com/Megvii-BaseDetection/YOLOX) (Megvii, Apache-2.0, 0.91 M parameters, 3.7 MB ONNX). Sample images: eight COCO 2017 validation photos under CC BY 2.0, with ground-truth boxes ([credits](/lab/credits.html)).
+- Model: [YOLOX-nano](https://github.com/Megvii-BaseDetection/YOLOX) (Megvii, Apache-2.0, 0.91 M parameters, 3.7 MB ONNX). Segmentation: [LRASPP-MobileNetV3-Large](https://pytorch.org/vision/stable/models/generated/torchvision.models.segmentation.lraspp_mobilenet_v3_large.html) from torchvision (BSD-3-Clause, 3.2 M parameters, 12.9 MB ONNX). Sample images: eight COCO 2017 validation photos under CC BY 2.0, with ground-truth boxes ([credits](/lab/credits.html)).
 
 ## What to try
 
@@ -65,6 +66,6 @@ Presets tell the stories: **Clean**, **Cheap lens**, **Night**, **Rain**, **Over
 
 ## Limits
 
-This is a teaching tool, not a camera model you should tune a product against. The scene starts as an sRGB JPEG, so the "raw" is an approximation; the PSF is the same across the field; noise is Gaussian-approximated Poisson plus read noise, without fixed-pattern noise, dark current or lens shading; rain is procedural. YOLOX-nano is a small model and its mistakes are its own. The numbers on screen come from one image at a time, so treat them as a demonstration, not a benchmark.
+This is a teaching tool, not a camera model you should tune a product against. The scene starts as an sRGB JPEG, so the "raw" is an approximation; the PSF is the same across the field; noise is Gaussian-approximated Poisson plus read noise, without fixed-pattern noise, dark current or lens shading; rain is procedural. YOLOX-nano and LRASPP-MobileNetV3 are small models and their mistakes are their own; the segmenter knows only the 20 PASCAL VOC classes, so road, buildings and sky are all "background". The numbers on screen come from one image at a time, so treat them as a demonstration, not a benchmark.
 
 TODO: add a sentence on what the papers found, in your own words, and check the list above against your publication page.

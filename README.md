@@ -1,6 +1,6 @@
 # Sensor Lab
 
-What the camera does to what the AI sees. An interactive camera simulator that runs entirely in the browser: lens PSF and MTF, Bayer sensor noise, a toggleable ISP and rain, with a live YOLOX-nano object detector reading the result.
+What the camera does to what the AI sees. An interactive camera simulator that runs entirely in the browser: lens PSF and MTF, Bayer sensor noise, a toggleable ISP and rain, with a live YOLOX-nano object detector and an LRASPP-MobileNetV3 semantic segmenter reading the result.
 
 ![Rain preset](docs/screens/rain.png)
 
@@ -15,7 +15,7 @@ npm test           # unit tests, build, Playwright end-to-end tests (chromium)
 npm run screens    # regenerate docs/screens (needs the preview running)
 ```
 
-URL parameters: `?preset=night`, `?sample=000000538364`, `?gpu=webgl2|webgpu`, `?ep=wasm|webgpu` (detector backend).
+URL parameters: `?preset=night`, `?sample=000000538364`, `?gpu=webgl2|webgpu`, `?ep=wasm|webgpu` (detector and segmenter backend).
 
 ## Pipeline
 
@@ -23,10 +23,11 @@ URL parameters: `?preset=night`, `?sample=000000538364`, `?gpu=webgl2|webgpu`, `
 
 scene (sRGB) → unprocess (Brooks et al. 2019) → rain and haze → lateral CA → PSF convolution → lens droplets → Bayer RGGB sensor (scene light × exposure time → electrons, shot noise, full-well clip, analogue gain, read noise, black level, ADC clip and bit depth; optional auto exposure) → black level and white balance on raw, clipped to the white point → demosaic (bilinear / Malvar-He-Cutler) → digital gain and CCM → bilateral denoise → tone and gamma → unsharp mask.
 
-The detector (`src/detect/`) reads the output texture back from the GPU, letterboxes it to 416 × 416 and runs YOLOX-nano with ONNX Runtime Web (WebGPU execution provider when an adapter exists, WASM otherwise).
+The detector (`src/detect/`) reads the output texture back from the GPU, letterboxes it to 416 × 416 and runs YOLOX-nano with ONNX Runtime Web (WebGPU execution provider when an adapter exists, WASM otherwise). The segmenter (`src/seg/`) resizes the same frame to at most 384 px on the long side, runs LRASPP-MobileNetV3-Large on the same runtime (`src/ort.ts`) and scores the label map against the segmentation of the unprocessed image: mean IoU over the classes in either map, and pixel agreement.
 
 ## Data and licences
 
 - Code: MIT (LICENSE).
 - Model: `public/models/yolox_nano.onnx`, the official YOLOX 0.1.1rc0 export, Megvii, Apache-2.0.
+- Segmentation model: `public/models/lraspp_mbv3.onnx`, torchvision LRASPP-MobileNetV3-Large (`COCO_WITH_VOC_LABELS_V1`, 21 PASCAL VOC classes), BSD-3-Clause, exported by `python3 scripts/export_seg.py` (argmax inside the graph, uint8 labels out).
 - Images: eight COCO 2017 val images with licence CC BY 2.0 (COCO licence id 4); boxes from the COCO annotations (CC BY 4.0). `scripts/pick_samples.py` and `scripts/fetch_samples.py` reproduce the selection. See `credits.html`.
