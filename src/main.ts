@@ -3,11 +3,12 @@ import '@fontsource/jetbrains-mono/400.css';
 import './style.css';
 import { createGpu, type Gpu } from './gpu/backend';
 import { Pipeline, type Stage } from './pipeline/render';
-import { DEFAULTS, PRESETS, type Params, clone, exposureInfo } from './pipeline/params';
-import { makePsf, mtfFromKernel } from './pipeline/math';
+import { DEFAULTS, PRESETS, type Params, cameraOf, clone, exposureInfo } from './pipeline/params';
+import { makePsf } from './pipeline/math';
+import { type SystemMtf, blurCirclePx, fieldOfViewDeg, systemMtf } from './pipeline/camera';
 import { createDetector, type Detector } from './detect/yolox';
 import { type Box, match, meanScore } from './detect/metrics';
-import { drawHistory, drawMtf, drawPsf, cssVar } from './ui/charts';
+import { drawHistory, drawPsf, drawSystemMtf, cssVar } from './ui/charts';
 import { createSegmenter, type SegResult, type Segmenter } from './seg/lraspp';
 import { VOC_CLASSES, VOC_PALETTE, classFractions, labelsToRgba, segScores, type SegScores } from './seg/seg';
 import samples from './data/samples.json';
@@ -51,11 +52,13 @@ interface Section { id: keyof Params; title: string; stage: Stage; controls: Ctl
 const SECTIONS: Section[] = [
   {
     id: 'weather', title: 'Weather', stage: 'scene', controls: [
-      { kind: 'range', path: 'rain', label: 'Rain streaks', min: 0, max: 1, step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+      { kind: 'range', path: 'rain', label: 'Rain rate (streaks near, veil far)', min: 0, max: 100, step: 0.5, fmt: (v) => `${v.toFixed(v < 10 ? 1 : 0)} mm/h` },
       { kind: 'range', path: 'angle', label: 'Wind angle', min: -40, max: 40, step: 1, unit: '°' },
-      { kind: 'range', path: 'haze', label: 'Haze', min: 0, max: 0.6, step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
-      { kind: 'range', path: 'drops', label: 'Drops on the lens', min: 0, max: 40, step: 1 },
-      { kind: 'range', path: 'dropSize', label: 'Drop size', min: 1, max: 10, step: 0.1, unit: '% width' },
+      { kind: 'range', path: 'haze', label: 'Extra mist', min: 0, max: 0.6, step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+      { kind: 'range', path: 'drops', label: 'Drops on the cover glass', min: 0, max: 40, step: 1 },
+      { kind: 'range', path: 'dropSize', label: 'Drop size (radius)', min: 1, max: 40, step: 0.5, fmt: (v) => `${v}% width ≈ ${((v / 100) * (current?.w ?? 640) * params.optics.pixelUm * 1e-3 * params.optics.glassMm / params.optics.focalMm).toFixed(2)} mm` },
+      { kind: 'range', path: 'contact', label: 'Drop contact angle', min: 0, max: 90, step: 1, unit: '°' },
+      { kind: 'check', path: 'glare', label: 'Veiling glare from the drops' },
     ],
   },
   {
@@ -64,6 +67,17 @@ const SECTIONS: Section[] = [
       { kind: 'range', path: 'sigma', label: 'Aberration (Gaussian σ)', min: 0, max: 4, step: 0.05, unit: ' px' },
       { kind: 'range', path: 'chromaLong', label: 'Axial colour (R/B defocus)', min: 0, max: 3, step: 0.1, unit: ' px' },
       { kind: 'range', path: 'chromaLat', label: 'Lateral colour (R/B scale)', min: -8, max: 8, step: 0.5, fmt: (v) => `${v.toFixed(1)}‰` },
+      { kind: 'range', path: 'fNumber', label: 'Aperture', min: 0, max: 1.35, step: 0.01, log: true, fmt: (v) => `f/${v.toFixed(v < 10 ? 1 : 0)}` },
+      { kind: 'range', path: 'focalMm', label: 'Focal length', min: 1, max: 8, step: 0.1, unit: ' mm' },
+      { kind: 'range', path: 'focusM', label: 'Focus distance', min: -0.5, max: 2, step: 0.01, log: true, fmt: (v) => `${v < 10 ? v.toFixed(1) : v.toFixed(0)} m` },
+      { kind: 'range', path: 'pixelUm', label: 'Pixel pitch', min: 0.8, max: 6, step: 0.1, unit: ' µm' },
+      { kind: 'range', path: 'fill', label: 'Pixel fill factor', min: 0.3, max: 1, step: 0.01, fmt: (v) => v.toFixed(2) },
+      { kind: 'range', path: 'glassMm', label: 'Cover glass distance', min: 2, max: 30, step: 0.5, unit: ' mm' },
+      { kind: 'check', path: 'diffraction', label: 'Diffraction (Airy, per colour)' },
+      { kind: 'check', path: 'field', label: 'Field-dependent blur (corners)' },
+      { kind: 'range', path: 'corner', label: 'Corner softening (σ)', min: 0, max: 5, step: 0.05, unit: ' px' },
+      { kind: 'range', path: 'astig', label: 'Astigmatism (tangential σ)', min: 0, max: 4, step: 0.05, unit: ' px' },
+      { kind: 'check', path: 'vignette', label: 'Natural vignetting (cos⁴)' },
     ],
   },
   {
@@ -126,8 +140,15 @@ function buildPanel() {
       ex.className = 'optics-viz';
       ex.innerHTML = `
         <figure><figcaption>PSF</figcaption><canvas id="psf" role="img" aria-label="Point spread function"></canvas></figure>
-        <figure><figcaption>Lens MTF <span class="mono" id="mtf50"></span></figcaption><canvas id="mtf" role="img" aria-label="MTF curve"></canvas></figure>`;
+        <figure><figcaption>System MTF <span class="mono" id="mtf50"></span>
+          <span class="mtf-where" role="radiogroup" aria-label="Field position">
+            <label><input type="radio" name="mtf-where" value="centre" checked /> centre</label>
+            <label><input type="radio" name="mtf-where" value="corner" /> corner</label></span></figcaption>
+          <canvas id="mtf" role="img" aria-label="System MTF: lens, diffraction and pixel aperture, and their product"></canvas>
+          <p class="mtf-key mono">— system · faint: lens, - - diffraction, ··· pixel</p>
+          <p class="mtf-info mono" id="mtf-info" aria-live="polite"></p></figure>`;
       det.append(ex);
+      ex.querySelectorAll<HTMLInputElement>('input[name="mtf-where"]').forEach((r) => r.addEventListener('change', updateOpticsViz));
     }
     const body = document.createElement('div');
     body.className = 'ctls';
@@ -250,14 +271,21 @@ function updateOpticsViz() {
   if (!pipe) return;
   // the pipeline builds the PSF during render; build here too so the view updates immediately
   {
-    const psf = makePsf(params.optics);
+    const o = params.optics, cam = cameraOf(params);
+    const psf = makePsf(o, { camera: cam, diffraction: o.diffraction });
     const psfCanvas = document.getElementById('psf') as HTMLCanvasElement | null;
     const mtfCanvas = document.getElementById('mtf') as HTMLCanvasElement | null;
     if (!psfCanvas || !mtfCanvas) return;
     drawPsf(psfCanvas, psf);
-    const mtf = mtfFromKernel(psf.channels[1], psf.size, 128);
-    drawMtf(mtfCanvas, mtf);
-    $('mtf50').textContent = `MTF50 ${mtf.mtf50 >= 0.5 ? '≥ 0.50' : mtf.mtf50.toFixed(3)} cy/px`;
+    const fp = { field: o.field, corner: o.corner, astig: o.astig };
+    const centre = systemMtf(o, cam, fp, 'centre', o.diffraction), corner = systemMtf(o, cam, fp, 'corner', o.diffraction);
+    const where = (document.querySelector('input[name="mtf-where"]:checked') as HTMLInputElement | null)?.value ?? 'centre';
+    drawSystemMtf(mtfCanvas, where === 'corner' ? corner : centre, o.pixelUm);
+    const f50 = (m: SystemMtf) => (m.mtf50 >= 0.5 ? '≥ 0.50' : m.mtf50.toFixed(3));
+    $('mtf50').textContent = `MTF50 ${f50(where === 'corner' ? corner : centre)} cy/px`;
+    const w = current?.w ?? 640;
+    $('mtf-info').textContent = `MTF50 centre ${f50(centre)} cy/px (${Math.round(centre.mtf50Lpmm)} lp/mm) · corner ${f50(corner)} cy/px (${Math.round(corner.mtf50Lpmm)} lp/mm) · `
+      + `Airy disc ${(2.44 * 0.54 * o.fNumber).toFixed(1)} µm · FOV ${fieldOfViewDeg(cam, w).toFixed(0)}° · drops blurred over ${blurCirclePx(cam, cam.glassMm * 1e-3).toFixed(0)} px`;
   }
 }
 
@@ -606,6 +634,7 @@ window.__lab = {
   get exposure() { return exposureInfo(params.sensor); },
   readRaw: () => pipe!.readRaw(),
   readScene: () => pipe!.readScene(),
+  readDrops: () => pipe!.readDrops(),
   get size() { return current ? { w: current.w, h: current.h } : null; },
   get seed() { return pipe?.seed; },
   /** Median timings: full pipeline (from scene), ISP only, and the detector. */

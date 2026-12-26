@@ -30,6 +30,15 @@ await fp.waitForTimeout(300);
 await fp.screenshot({ path: 'docs/screens/segmentation-rain-full.png', fullPage: true });
 console.log('segmentation', JSON.stringify(await fp.evaluate(() => window.__lab.seg.last)));
 await fp.close();
+// drops on the cover glass at a small aperture (f/11): closer to focus, so their refraction shows
+const f11 = await browser.newPage({ viewport: { width: 1440, height: 1480 } });
+await f11.goto(`${base}?ep=wasm&gpu=webgl2&preset=rain&sample=000000393226`);
+await f11.waitForSelector('body[data-ready="1"]', { timeout: 120000 });
+await f11.evaluate(() => { const el = document.getElementById('c-optics-fNumber'); el.value = String(Math.log10(11)); el.dispatchEvent(new Event('input')); });
+await f11.waitForFunction(() => window.__lab.history.length > 1, null, { timeout: 60000 });
+await f11.waitForTimeout(300);
+await f11.screenshot({ path: 'docs/screens/rain-f11.png' });
+await f11.close();
 const m = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 await m.goto(`${base}?ep=wasm&gpu=webgl2&preset=rain&sample=000000393226`);
 await m.waitForSelector('body[data-ready="1"]', { timeout: 120000 });

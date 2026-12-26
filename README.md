@@ -19,9 +19,9 @@ URL parameters: `?preset=night`, `?sample=000000538364`, `?gpu=webgl2|webgpu`, `
 
 ## Pipeline
 
-`src/gpu/shaders.ts` holds every stage as a WGSL (WebGPU) and GLSL ES 3.0 (WebGL2) fragment pass; `src/pipeline/math.ts` is the CPU reference of the same maths that the unit tests check, and `src/pipeline/render.ts` chains the passes:
+`src/gpu/shaders.ts` holds every stage as a WGSL (WebGPU) and GLSL ES 3.0 (WebGL2) fragment pass; `src/pipeline/math.ts` and `src/pipeline/camera.ts` (thin lens, diffraction, pixel MTF, field blur, drops, rain) are the CPU reference of the same maths that the unit tests check, and `src/pipeline/render.ts` chains the passes:
 
-scene (sRGB) → unprocess (Brooks et al. 2019) → rain and haze → lateral CA → PSF convolution → lens droplets → Bayer RGGB sensor (scene light × exposure time → electrons, shot noise, full-well clip, analogue gain, read noise, black level, ADC clip and bit depth; optional auto exposure) → black level and white balance on raw, clipped to the white point → demosaic (bilinear / Malvar-He-Cutler) → digital gain and CCM → bilateral denoise → tone and gamma → unsharp mask.
+scene (sRGB) → unprocess (Brooks et al. 2019) → rain (uniform far-rain veil, extra mist, near streaks from rain rate and exposure time) → drops on the cover glass (height field → refraction → thin-lens defocus → veiling glare) → lateral CA → PSF convolution (defocus, aberration, axial CA, per-channel Airy diffraction) → field-dependent blur and cos⁴ vignetting → Bayer RGGB sensor (scene light × exposure time → electrons, shot noise, full-well clip, analogue gain, read noise, black level, ADC clip and bit depth; optional auto exposure) → black level and white balance on raw, clipped to the white point → demosaic (bilinear / Malvar-He-Cutler) → digital gain and CCM → bilateral denoise → tone and gamma → unsharp mask.
 
 The detector (`src/detect/`) reads the output texture back from the GPU, letterboxes it to 416 × 416 and runs YOLOX-nano with ONNX Runtime Web (WebGPU execution provider when an adapter exists, WASM otherwise). The segmenter (`src/seg/`) resizes the same frame to at most 384 px on the long side, runs LRASPP-MobileNetV3-Large on the same runtime (`src/ort.ts`) and scores the label map against the segmentation of the unprocessed image: mean IoU over the classes in either map, and pixel agreement.
 

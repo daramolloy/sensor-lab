@@ -2,6 +2,8 @@
 // The GPU shaders in src/gpu/shaders.ts mirror these functions; the unit tests
 // check the maths here, and the e2e test checks the GPU path against it.
 
+import { type Camera, WAVELENGTH_NM, airyCutoff, airyKernel, airyRadius } from './camera';
+
 export type Mat3 = [number, number, number, number, number, number, number, number, number];
 export type Vec3 = [number, number, number];
 
@@ -378,11 +380,61 @@ export interface Psf {
   channels: [Float32Array, Float32Array, Float32Array];
 }
 
-export function makePsf(p: OpticsParams): Psf {
-  const radius = psfRadius(p);
-  const size = 2 * radius + 1;
+export interface PsfOptions {
+  camera: Camera;
+  /** convolve each channel with the Airy pattern of its wavelength (R 610, G 540, B 460 nm) */
+  diffraction: boolean;
+}
+
+/** 2D convolution of square kernels a (radius ra) and b (radius rb); the result has radius ra + rb. */
+function convolveKernels(a: ArrayLike<number>, ra: number, b: ArrayLike<number>, rb: number): Float32Array {
+  const sa = 2 * ra + 1, sb = 2 * rb + 1, s = 2 * (ra + rb) + 1;
+  const out = new Float32Array(s * s);
+  for (let ay = 0; ay < sa; ay++)
+    for (let ax = 0; ax < sa; ax++) {
+      const va = a[ay * sa + ax];
+      if (va === 0) continue;
+      for (let by = 0; by < sb; by++)
+        for (let bx = 0; bx < sb; bx++) out[(ay + by) * s + ax + bx] += va * b[by * sb + bx];
+    }
+  return out;
+}
+
+export function makePsf(p: OpticsParams, opt?: PsfOptions): Psf {
+  let radius = psfRadius(p);
   const rd = [p.defocus + p.chromaLong, p.defocus, p.defocus - p.chromaLong].map((v) => Math.abs(v));
-  const channels = rd.map((r) => psfKernel(r, p.sigma, radius)) as [Float32Array, Float32Array, Float32Array];
+  let channels = rd.map((r) => psfKernel(r, p.sigma, radius)) as [Float32Array, Float32Array, Float32Array];
+  if (opt?.diffraction) {
+    const cuts = WAVELENGTH_NM.map((l) => airyCutoff(opt.camera, l));
+    const ra = airyRadius(Math.min(...cuts));
+    channels = channels.map((k, c) => convolveKernels(k, radius, airyKernel(cuts[c], ra), ra)) as typeof channels;
+    radius += ra;
+    // trim to the smallest square that keeps 99.8 % of every channel's energy (the GPU cost is (2r+1)^2)
+    const full = 2 * radius + 1;
+    let keep = radius;
+    while (keep > 0) {
+      const r = keep - 1;
+      const ok = channels.every((k) => {
+        let s = 0;
+        for (let y = radius - r; y <= radius + r; y++) for (let x = radius - r; x <= radius + r; x++) s += k[y * full + x];
+        return s >= 0.998;
+      });
+      if (!ok) break;
+      keep = r;
+    }
+    if (keep < radius) {
+      const s = 2 * keep + 1, o = radius - keep;
+      channels = channels.map((k) => {
+        const t = new Float32Array(s * s);
+        let sum = 0;
+        for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) { t[y * s + x] = k[(y + o) * full + x + o]; sum += t[y * s + x]; }
+        for (let i = 0; i < t.length; i++) t[i] /= sum;
+        return t;
+      }) as typeof channels;
+      radius = keep;
+    }
+  }
+  const size = 2 * radius + 1;
   const rgba = new Float32Array(size * size * 4);
   for (let i = 0; i < size * size; i++) {
     rgba[i * 4] = channels[0][i]; rgba[i * 4 + 1] = channels[1][i]; rgba[i * 4 + 2] = channels[2][i]; rgba[i * 4 + 3] = 1;

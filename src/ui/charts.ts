@@ -1,5 +1,6 @@
 // Small canvas charts: PSF view, MTF curve and the detection history.
 import type { Mtf, Psf } from '../pipeline/math';
+import type { SystemMtf } from '../pipeline/camera';
 
 export function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -126,4 +127,45 @@ export function drawHistory(canvas: HTMLCanvasElement, pts: number[], ref: numbe
   ctx.fillStyle = ink;
   if (a !== null) ctx.fillText(`camera ${data[data.length - 1].toFixed(2)}`, w - pad.r + 6, a);
   if (b !== null && ref !== null) ctx.fillText(`clean ${ref.toFixed(2)}`, w - pad.r + 6, b);
+}
+
+/**
+ * System MTF chart: lens (geometric), diffraction and pixel aperture as faint
+ * curves, their product bold, for the centre or the corner of the field. The
+ * bottom axis is cycles/px; the top axis the same frequencies in lp/mm.
+ */
+export function drawSystemMtf(canvas: HTMLCanvasElement, m: SystemMtf, pixelUm: number): void {
+  const { ctx, w, h } = setup(canvas);
+  const pad = { l: 40, r: 12, t: 22, b: 22 };
+  const xt: [number, string][] = [[0.25, '.25'], [0.5, '.5']];
+  const { X, Y } = axes(ctx, w, h, pad, xt, [[0, '0'], [0.5, '0.5'], [1, '1']], 0.5);
+  // top axis: lp/mm
+  const lpmm = (f: number) => f / (pixelUm * 1e-3);
+  ctx.fillStyle = cssVar('--muted'); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  for (const f of [0.25, 0.5]) ctx.fillText(`${Math.round(lpmm(f))}`, Math.min(X(f), w - pad.r - 8), pad.t - 4);
+  // unit labels in the left margin: lp/mm on top, cycles/px at the bottom
+  ctx.textAlign = 'right';
+  ctx.fillText('lp/mm', pad.l - 4, pad.t - 4);
+  ctx.textBaseline = 'top';
+  ctx.fillText('cy/px', pad.l - 4, h - pad.b + 5);
+  const line = (v: Float64Array, colour: string, width: number, alpha: number, dash: number[] = []) => {
+    ctx.strokeStyle = colour; ctx.globalAlpha = alpha; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < m.freq.length; i++) {
+      const x = X(m.freq[i]), y = Y(Math.max(0, Math.min(1, v[i])));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
+  };
+  const ink = cssVar('--fg'), acc = cssVar('--series-1');
+  line(m.lens, ink, 1.2, 0.45);
+  line(m.diffraction, ink, 1.2, 0.45, [4, 3]);
+  line(m.pixel, ink, 1.2, 0.45, [1, 3]);
+  line(m.system, acc, 2, 1);
+  const x50 = X(Math.min(m.mtf50, 0.5));
+  ctx.setLineDash([3, 3]); ctx.strokeStyle = cssVar('--muted'); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x50, Y(0)); ctx.lineTo(x50, Y(0.5)); ctx.lineTo(pad.l, Y(0.5)); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = acc;
+  ctx.beginPath(); ctx.arc(x50, Y(0.5), 4, 0, Math.PI * 2); ctx.fill();
 }

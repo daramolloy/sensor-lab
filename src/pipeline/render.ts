@@ -5,7 +5,8 @@ import {
   AS_SHOT_WB, CAM_TO_SRGB, IDENTITY3, type Mat3, SIGNAL_REF, T_REF_MS, ccmWithStrength, inputReadNoise, makePsf, mat3Inverse,
   mulberry32, type Psf,
 } from './math';
-import { type Params, digitalGain, sensorModel, wbGains } from './params';
+import { type Params, cameraOf, digitalGain, sensorModel, wbGains } from './params';
+import { type Camera, N_WATER, blurCirclePx, mpLambda, rainLayers, rainVeil } from './camera';
 
 export type Stage = 'scene' | 'sensor' | 'isp';
 
@@ -18,6 +19,13 @@ export class Pipeline {
   private a: Tex; private b: Tex; private sceneOut: Tex; private raw: Tex; private out: Tex;
   private psfTex: Tex | null = null;
   private dropTex: Tex | null = null;
+  private dropField: Tex | null = null;
+  private dropPre: Tex | null = null;
+  private dropLow: Tex | null = null;
+  private sceneExposure = -1;
+  private psfKey = '';
+  /** Radius (px) of the defocus disc the drops were blurred with in the last render. */
+  dropBlur = 0;
   psf: Psf | null = null;
   split = -1; // 0..1 shows the original left of the line; <0 off
   seed = 1;
@@ -34,7 +42,7 @@ export class Pipeline {
   }
 
   dispose(): void {
-    for (const t of [this.src, this.a, this.b, this.sceneOut, this.raw, this.out, this.psfTex, this.dropTex]) if (t) this.gpu.destroy(t);
+    for (const t of [this.src, this.a, this.b, this.sceneOut, this.raw, this.out, this.psfTex, this.dropTex, this.dropField, this.dropPre, this.dropLow]) if (t) this.gpu.destroy(t);
   }
 
   invalidate(stage: Stage): void {
@@ -54,7 +62,8 @@ export class Pipeline {
 
   /** Render with the given parameters; returns the texture holding the display image. */
   render(p: Params): void {
-
+    // rain streak length depends on the exposure time, which is a sensor setting
+    if (p.weather.rain > 0 && sensorModel(p.sensor).exposureMs !== this.sceneExposure) this.invalidate('scene');
     if (this.dirty === 'scene') this.renderScene(p);
     if (this.dirty === 'scene' || this.dirty === 'sensor') this.renderSensor(p);
     if (this.dirty !== null) this.renderIsp(p);
@@ -73,11 +82,37 @@ export class Pipeline {
     const swap = () => { const t = cur; cur = nxt; nxt = t; };
     const camWhite = [1 / wb[0], 1 / wb[1], 1 / wb[2]];
     const wx = p.weather;
+    const cam = cameraOf(p);
+    const exposureMs = sensorModel(p.sensor).exposureMs;
+    this.sceneExposure = exposureMs;
     if (wx.rain > 0 || wx.haze > 0) {
-      const len = this.h * 0.09;
+      // far rain: uniform veil; near rain: streak layers (src/pipeline/camera.ts rainLayers)
+      const layers = rainLayers(wx.rain, cam, exposureMs, this.w, this.h);
+      const area = this.w * this.h;
+      const L = (i: number) => layers[i];
+      const cells = layers.map((l) => {
+        const dMax = 6 * l.pxPerMm;
+        const wMax = Math.sqrt(dMax * dMax + l.blurPx * l.blurPx + 1);
+        const ch = 9.4 * l.pxPerMs + dMax + 2 * wMax + 2;
+        const cw = l.count > 0 ? Math.max(5 * l.widthPx, 4, (0.5 * area) / (l.count * ch)) : 4;
+        const fill = l.count > 0 ? (l.count * cw * ch) / area : 0; // expected drops per cell
+        return { cw, ch, prob: Math.min(fill, 1), boost: Math.max(fill, 1) };
+      });
+      const lam = wx.rain > 0 ? mpLambda(wx.rain) : 1;
       this.pass('rain', [cur], this.U(
-        [wx.rain, (wx.angle * Math.PI) / 180, 17, wx.haze], [len, 1.2, 0.5, 0], [...camWhite, 0.55],
+        [L(0).pxPerMs, L(0).pxPerMm, L(0).blurPx, cells[0].prob],
+        [L(1).pxPerMs, L(1).pxPerMm, L(1).blurPx, cells[1].prob],
+        [L(2).pxPerMs, L(2).pxPerMm, L(2).blurPx, cells[2].prob],
+        [cells[0].ch, cells[1].ch, cells[2].ch, lam],
+        [cells[0].cw, cells[1].cw, cells[2].cw, (wx.angle * Math.PI) / 180],
+        [...camWhite.map((v) => v * 0.55), wx.haze],
+        [...camWhite.map((v) => v * 0.9), rainVeil(wx.rain)],
+        [17, cells[0].boost, cells[1].boost, cells[2].boost],
       ), nxt);
+      swap();
+    }
+    if (wx.drops > 0) {
+      this.drawDrops(p, cam, cur, nxt);
       swap();
     }
     const o = p.optics;
@@ -85,30 +120,76 @@ export class Pipeline {
       this.pass('lateral', [cur], this.U([o.chromaLat * 1e-3, -o.chromaLat * 1e-3, 0, 0]), nxt);
       swap();
     }
-    this.psf = makePsf(o);
-    if (this.psf.radius > 0) {
+    // the PSF (with its Airy FFTs) only depends on the lens settings: rebuild it only when they change
+    const key = JSON.stringify([o.defocus, o.sigma, o.chromaLong, o.diffraction, o.diffraction ? [o.fNumber, o.pixelUm] : 0]);
+    if (key !== this.psfKey || !this.psf) {
+      this.psf = makePsf(o, { camera: cam, diffraction: o.diffraction });
+      this.psfKey = key;
       if (this.psfTex) this.gpu.destroy(this.psfTex);
-      this.psfTex = this.gpu.texture(this.psf.size, this.psf.size, this.psf.rgba);
+      this.psfTex = this.psf.radius > 0 ? this.gpu.texture(this.psf.size, this.psf.size, this.psf.rgba) : null;
+    }
+    if (this.psf.radius > 0 && this.psfTex) {
       this.pass('psf', [cur, this.psfTex], this.U([this.psf.radius, 0, 0, 0]), nxt);
       swap();
     }
-    if (wx.drops > 0) {
-      const n = Math.min(64, Math.round(wx.drops));
-      const rnd = mulberry32(7);
-      const d = new Float32Array(64 * 4);
-      for (let i = 0; i < n; i++) {
-        d[i * 4] = rnd() * this.w;
-        d[i * 4 + 1] = rnd() * this.h;
-        d[i * 4 + 2] = Math.max(3, (wx.dropSize / 100) * this.w * (0.45 + rnd()));
-        d[i * 4 + 3] = 0.75 + 0.25 * rnd();
-      }
-      if (!this.dropTex) this.dropTex = this.gpu.texture(64, 1);
-      this.gpu.write(this.dropTex, d);
-      this.pass('drops', [cur, this.dropTex], this.U([n, 0.45, 0, 0]), nxt);
+    if (o.field || o.vignette) {
+      this.pass('field', [cur], this.U(
+        [this.w / 2, this.h / 2, Math.hypot(this.w, this.h) / 2, o.vignette ? 1 : 0],
+        [o.corner, o.astig, o.field ? 1 : 0, o.focalMm / (o.pixelUm * 1e-3)],
+      ), nxt);
       swap();
     }
     // keep the scene result in its own texture so sensor/ISP changes do not redo optics
     this.pass('color', [cur], this.U([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [1, 1, 1, 1]), this.sceneOut);
+  }
+
+  /**
+   * Drops on the cover glass: height field -> refraction -> thin-lens defocus blur -> composite
+   * with veiling glare. The drop table is seeded, so the same drops come back for every frame.
+   */
+  private drawDrops(p: Params, cam: Camera, cur: Tex, out: Tex): void {
+    const wx = p.weather;
+    const rnd = mulberry32(7);
+    const d = new Float32Array(64 * 2 * 4);
+    let n = 0;
+    const add = (x: number, y: number, a: number, contact: number, elong: number, rot: number) => {
+      if (n >= 64) return;
+      d.set([x, y, a, contact], n * 4);
+      d.set([elong, rot, rnd() * 6.283, 0], (64 + n) * 4);
+      n++;
+    };
+    const want = Math.min(64, Math.round(wx.drops));
+    for (let i = 0; i < want && n < 64; i++) {
+      const x = rnd() * this.w, y = rnd() * this.h;
+      const a = Math.max(3, (wx.dropSize / 100) * this.w * (0.45 + rnd()));
+      const contact = wx.contact * (0.8 + 0.4 * rnd());
+      add(x, y, a, contact, 1 + 0.35 * rnd(), rnd() * Math.PI);
+      const kind = rnd();
+      if (kind < 0.15) {
+        // a trail left above a drop that slid down: long, thin, flatter
+        const el = 3 + 2 * rnd();
+        add(x, y - a * el * 0.55, a * 0.4, contact * 0.5, el, (rnd() - 0.5) * 0.3);
+      } else if (kind < 0.4) {
+        // two drops that have merged into one irregular blob
+        const ang = rnd() * 6.283;
+        add(x + Math.cos(ang) * a * 0.9, y + Math.sin(ang) * a * 0.9, a * (0.6 + 0.3 * rnd()), contact, 1 + 0.3 * rnd(), rnd() * Math.PI);
+      }
+    }
+    const rb = blurCirclePx(cam, cam.glassMm * 1e-3) / 2;
+    const k = rb >= 8 ? 4 : 1;
+    const lw = Math.ceil(this.w / k), lh = Math.ceil(this.h / k);
+    if (!this.dropTex) this.dropTex = this.gpu.texture(64, 2);
+    if (!this.dropField) { this.dropField = this.gpu.texture(this.w, this.h); this.dropPre = this.gpu.texture(this.w, this.h); }
+    if (!this.dropLow || this.dropLow.w !== lw || this.dropLow.h !== lh) {
+      if (this.dropLow) this.gpu.destroy(this.dropLow);
+      this.dropLow = this.gpu.texture(lw, lh);
+    }
+    this.gpu.write(this.dropTex, d);
+    this.pass('dropfield', [cur, this.dropTex], this.U([n, 0, 0, 0]), this.dropField);
+    this.pass('droprefract', [cur, this.dropField], this.U([cam.focalMm / (cam.pixelUm * 1e-3), N_WATER, 1, 0.2]), this.dropPre!);
+    this.pass('dropblur', [this.dropPre!], this.U([k, rb, 128, 0]), this.dropLow);
+    this.pass('dropcomp', [cur, this.dropLow], this.U([k, wx.glare ? 0.25 : 0, 0, 0]), out);
+    this.dropBlur = rb;
   }
 
   private renderSensor(p: Params): void {
@@ -177,5 +258,10 @@ export class Pipeline {
   readOutput(): Promise<Float32Array> { return this.gpu.read(this.out); }
   readRaw(): Promise<Float32Array> { return this.gpu.read(this.raw); }
   readScene(): Promise<Float32Array> { return this.gpu.read(this.sceneOut); }
+  /** The defocused drop image (premultiplied RGB, coverage in alpha) at 1/k resolution; null without drops. */
+  async readDrops(): Promise<{ data: Float32Array; w: number; h: number; k: number; blur: number } | null> {
+    if (!this.dropLow) return null;
+    return { data: await this.gpu.read(this.dropLow), w: this.dropLow.w, h: this.dropLow.h, k: this.w / this.dropLow.w, blur: this.dropBlur };
+  }
 }
 

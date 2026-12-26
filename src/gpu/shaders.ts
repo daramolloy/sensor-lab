@@ -4,7 +4,7 @@
 // integer pixel p. Inputs: textures T0..T2 (rgba32f, unfiltered) and 8 vec4 uniforms U.
 
 export const PASS_NAMES = [
-  'unprocess', 'rain', 'lateral', 'psf', 'drops', 'sensor', 'demosaic', 'color', 'denoise', 'tone', 'sharpen', 'present',
+  'unprocess', 'rain', 'dropfield', 'droprefract', 'dropblur', 'dropcomp', 'lateral', 'psf', 'field', 'sensor', 'demosaic', 'color', 'denoise', 'tone', 'sharpen', 'present',
 ] as const;
 export type PassName = (typeof PASS_NAMES)[number];
 
@@ -33,6 +33,10 @@ vec4 B0(vec2 q) {
   vec2 f = q - 0.5; ivec2 i = ivec2(floor(f)); vec2 t = f - floor(f);
   return mix(mix(L0(i), L0(i + ivec2(1, 0)), t.x), mix(L0(i + ivec2(0, 1)), L0(i + ivec2(1, 1)), t.x), t.y);
 }
+vec4 B1(vec2 q) {
+  vec2 f = q - 0.5; ivec2 i = ivec2(floor(f)); vec2 t = f - floor(f);
+  return mix(mix(L1(i), L1(i + ivec2(1, 0)), t.x), mix(L1(i + ivec2(0, 1)), L1(i + ivec2(1, 1)), t.x), t.y);
+}
 uvec3 pcg3d(uvec3 v) {
   v = v * 1664525u + 1013904223u;
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
@@ -58,32 +62,49 @@ vec4 run(ivec2 p) {
   return vec4(cam, 1.0);
 }`,
   rain: `
+// Far rain: a uniform veil (extinction exp(-beta x path) plus airlight), then the
+// optional haze; near rain: streak layers. U[0..2] per layer: px per m/s of fall
+// speed, px per mm of drop, defocus blur px, drop probability per cell.
+// U[3] cell heights + Marshall-Palmer Lambda, U[4] cell widths + wind angle,
+// U[5] ambient + haze, U[6] drop radiance + veil transmission, U[7] seed + energy boost per layer.
 vec4 run(ivec2 p) {
   vec3 c = L0(p).rgb;
-  float I = U[0].x;
+  vec3 amb = U[5].xyz;
+  float T = U[6].w;
+  c = c * T + amb * (1.0 - T);
+  c = mix(c, amb, U[5].w);
   vec2 q = vec2(p) + 0.5;
-  float a = U[0].y;
+  float a = U[4].w;
   vec2 r = vec2(cos(a) * q.x - sin(a) * q.y, sin(a) * q.x + cos(a) * q.y);
-  float acc = 0.0;
-  for (int l = 0; l < 3; l++) {
-    float sc = 1.0 + float(l) * 0.7;
-    vec2 cell = vec2(7.0, U[1].x) * sc;
+  float lam = U[3].w;
+  for (int l = 2; l >= 0; l--) {
+    vec4 Ly = U[l];
+    if (Ly.w <= 0.0) continue;
+    vec2 cell = vec2(U[4][l], U[3][l]);
     vec2 g = r / cell;
     ivec2 gi = ivec2(floor(g));
-    vec2 f = g - floor(g);
-    uvec3 h = pcg3d(uvec3(uvec2(gi + 100000), uint(U[0].z) + uint(l) * 7919u));
-    float pres = float(h.x & 1023u) / 1023.0;
-    if (pres > I * 0.45) continue;
-    float x0 = 0.2 + 0.6 * float(h.y & 1023u) / 1023.0;
-    float y0 = float(h.z & 1023u) / 1023.0;
-    float dx = abs(f.x - x0) * cell.x;
-    float wd = U[1].y * sc * 0.5;
-    float along = fract(f.y - y0);
-    float m = (1.0 - smoothstep(0.0, wd, dx)) * step(along, 0.6) * sin(3.14159265 * along / 0.6);
-    acc += m * (0.5 + 0.5 * float((h.x >> 10u) & 255u) / 255.0) / sc;
+    vec2 f = (g - floor(g)) * cell;
+    uvec3 h = pcg3d(uvec3(uvec2(gi + 100000), uint(U[7].x) + uint(l) * 7919u));
+    uvec3 h2 = pcg3d(h ^ uvec3(0x9e3779b9u));
+    if (float(h.x >> 8u) / 16777216.0 >= Ly.w) continue;
+    float u1 = (float(h.y >> 8u) + 1.0) / 16777216.0;
+    float D = min(0.5 - log(u1) / lam, 6.0);
+    float v = 9.65 - 10.3 * exp(-0.6 * D);
+    float len = v * Ly.x;
+    float dpx = D * Ly.y;
+    float W = sqrt(dpx * dpx + Ly.z * Ly.z + 1.0);
+    float sg = W / 2.3548;
+    float tot = len + dpx;
+    float x0 = 2.0 * W + max(cell.x - 4.0 * W, 0.0) * float(h.z >> 8u) / 16777216.0;
+    float y0 = W + max(cell.y - tot - 2.0 * W, 0.0) * float(h2.x >> 8u) / 16777216.0;
+    float dx = f.x - x0;
+    float al = f.y - y0;
+    float across = exp(-dx * dx / (2.0 * sg * sg));
+    float along = smoothstep(-sg, sg, al) * (1.0 - smoothstep(tot - sg, tot + sg, al));
+    // the drop covers a pixel on its path for dpx / (len + dpx) of the exposure (energy conserving)
+    float alpha = min((dpx / tot) * (dpx / W) * U[7][l + 1] * across * along, 1.0);
+    c = mix(c, U[6].xyz, alpha);
   }
-  float haze = U[0].w;
-  c = mix(c, U[2].xyz * U[2].w, haze) + U[2].xyz * acc * U[1].z;
   return vec4(c, 1.0);
 }`,
   lateral: `
@@ -105,31 +126,132 @@ vec4 run(ivec2 p) {
     }
   return vec4(acc, 1.0);
 }`,
-  drops: `
+  field: `
+// Field-dependent blur and natural vignetting. Zones at r = 0, 0.4, 0.7, 1 of the
+// half diagonal, blended linearly: sagittal sigma = corner r^2, tangential = (corner + astig) r^2.
+// Tangential blur runs along the radius, sagittal across it.
+// U[0] = (centre x, y, half diagonal px, vignetting on), U[1] = (corner, astig, field on, focal length px)
+vec4 run(ivec2 p) {
+  vec2 q = vec2(p) + 0.5;
+  vec2 v = q - U[0].xy;
+  float rp = length(v);
+  float rc = clamp(rp / U[0].z, 0.0, 1.0);
+  vec2 sg = vec2(0.0);
+  if (U[1].z > 0.5) {
+    float z[4] = float[4](0.0, 0.4, 0.7, 1.0);
+    int i = rc > 0.7 ? 2 : (rc > 0.4 ? 1 : 0);
+    float t = (rc - z[i]) / (z[i + 1] - z[i]);
+    vec2 k = vec2(U[1].x, U[1].x + U[1].y);
+    sg = mix(k * z[i] * z[i], k * z[i + 1] * z[i + 1], t);
+  }
+  float smax = max(sg.x, sg.y);
+  vec3 c;
+  if (smax < 0.05) c = L0(p).rgb;
+  else {
+    vec2 rd = rp > 1e-3 ? v / rp : vec2(1.0, 0.0);
+    vec2 td = vec2(-rd.y, rd.x);
+    int R = min(int(ceil(3.0 * smax)), 8);
+    vec2 s = max(sg, vec2(0.05));
+    vec3 acc = vec3(0.0); float ws = 0.0;
+    for (int dy = -R; dy <= R; dy++)
+      for (int dx = -R; dx <= R; dx++) {
+        vec2 d = vec2(float(dx), float(dy));
+        float a1 = dot(d, rd) / s.y; float a2 = dot(d, td) / s.x;
+        float w = exp(-0.5 * (a1 * a1 + a2 * a2));
+        acc += w * L0(p + ivec2(dx, dy)).rgb; ws += w;
+      }
+    c = acc / ws;
+  }
+  if (U[0].w > 0.5) { float cs = cos(atan(rp / U[1].w)); c *= cs * cs * cs * cs; }
+  return vec4(c, 1.0);
+}`,
+  dropfield: `
+// Height field of the drops on the cover glass: spherical caps from the contact
+// angle, with noise-perturbed outlines, elongation (merged drops, trails) and rotation.
+// T1: 64x2 drop table, row 0 (x, y, radius px, contact angle deg), row 1 (elongation, rotation, seed, 0).
+vec4 run(ivec2 p) {
+  vec2 q = vec2(p) + 0.5;
+  int N = int(U[0].x);
+  float h = 0.0; float cov = 0.0;
+  for (int i = 0; i < N; i++) {
+    vec4 d0 = texelFetch(T1, ivec2(i, 0), 0);
+    vec4 d1 = texelFetch(T1, ivec2(i, 1), 0);
+    vec2 v = q - d0.xy;
+    float cr = cos(d1.y); float sr = sin(d1.y);
+    v = vec2(cr * v.x + sr * v.y, -sr * v.x + cr * v.y);
+    v.y /= d1.x;
+    float rho = length(v);
+    if (rho > d0.z * 1.3) continue;
+    float ph = atan(v.y, v.x);
+    float s = d1.z;
+    float ar = d0.z * (1.0 + 0.12 * sin(2.0 * ph + s) + 0.07 * sin(3.0 * ph + 2.1 * s) + 0.04 * sin(5.0 * ph + 3.7 * s));
+    float rn = rho / ar;
+    if (rn >= 1.0) continue;
+    float th = radians(d0.w);
+    float st = sin(th);
+    float hi = st > 1e-4 ? ar * (sqrt(1.0 / (st * st) - rn * rn) - cos(th) / st) : 0.0;
+    h = max(h, hi);
+    cov = max(cov, 1.0 - smoothstep(1.0 - 1.5 / ar, 1.0, rn));
+  }
+  return vec4(h, cov, 0.0, 1.0);
+}`,
+  droprefract: `
+// Normals from the height field, Snell refraction at the water-air surface; the
+// camera sees the scene f tan(delta) away (an inverted wide-field view). Past the
+// critical angle the surface totally reflects (dark rim). Output: coverage x (view through
+// the drop - direct view), so a flat film (no refraction) changes nothing, and coverage.
+// U[0] = (focal length in px, n water, transmission, level inside the TIR rim)
+vec4 run(ivec2 p) {
+  vec4 f = L1(p);
+  if (f.y <= 0.0) return vec4(0.0);
+  vec2 g = 0.5 * vec2(L1(p + ivec2(1, 0)).x - L1(p - ivec2(1, 0)).x, L1(p + ivec2(0, 1)).x - L1(p - ivec2(0, 1)).x);
+  float t = length(g);
+  vec2 q = vec2(p) + 0.5;
+  float al = atan(t);
+  float sn = U[0].y * sin(al);
+  vec3 col;
+  if (sn >= 1.0) col = L0(p).rgb * U[0].w;
+  else {
+    float dev = asin(sn) - al;
+    vec2 dir = t > 1e-6 ? g / t : vec2(0.0);
+    col = B0(q + dir * tan(dev) * U[0].x).rgb * U[0].z;
+  }
+  return vec4((col - L0(p).rgb) * f.y, f.y);
+}`,
+  dropblur: `
+// The drops are far out of focus: blur the premultiplied drop image with the
+// thin-lens blur disc (radius U[0].y px), at 1/U[0].x resolution, U[0].z samples.
+vec4 run(ivec2 p) {
+  float k = U[0].x; float rb = U[0].y;
+  vec2 q = (vec2(p) + 0.5) * k;
+  if (rb < 0.5) return B0(q);
+  uvec3 h = pcg3d(uvec3(uvec2(p), 77u));
+  float rot = float(h.x >> 8u) / 16777216.0 * 6.2831853;
+  int n = int(U[0].z);
+  vec4 acc = vec4(0.0);
+  for (int i = 0; i < n; i++) {
+    float rr = rb * sqrt((float(i) + 0.5) / float(n));
+    float an = float(i) * 2.39996323 + rot;
+    acc += B0(q + rr * vec2(cos(an), sin(an)));
+  }
+  return acc / float(n);
+}`,
+  dropcomp: `
+// Composite: the direct view plus the defocused change the drops make; a fraction
+// U[0].y of the light through drops is scattered into a veil (veiling glare: a
+// contrast loss proportional to the covered aperture fraction).
 vec4 run(ivec2 p) {
   vec3 c = L0(p).rgb;
-  int N = int(U[0].x);
-  vec2 q = vec2(p) + 0.5;
-  for (int i = 0; i < N; i++) {
-    vec4 d = texelFetch(T1, ivec2(i, 0), 0);
-    vec2 v = q - d.xy;
-    float rr = length(v) / d.z;
-    if (rr < 1.0) {
-      vec2 src = d.xy - v * U[0].y;
-      vec3 s = vec3(0.0);
-      float bl = d.z * 0.15;
-      for (int k = 0; k < 8; k++) {
-        float an = float(k) * 0.78539816;
-        s += B0(src + bl * vec2(cos(an), sin(an))).rgb;
-      }
-      s /= 8.0;
-      float edge = smoothstep(0.7, 1.0, rr);
-      vec3 dc = mix(s * 1.08, s * 0.3, edge * 0.85);
-      float al = d.w * (1.0 - smoothstep(0.9, 1.0, rr));
-      c = mix(c, dc, al);
-    }
+  vec4 d = B1((vec2(p) + 0.5) / U[0].x);
+  float a = clamp(d.a, 0.0, 1.0);
+  float s = U[0].y;
+  vec3 m = vec3(0.0);
+  if (s > 0.0) {
+    vec2 S = S0();
+    for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) m += L0(ivec2((vec2(float(i), float(j)) + 0.5) / 8.0 * S)).rgb;
+    m /= 64.0;
   }
-  return vec4(c, 1.0);
+  return vec4(c + d.rgb * (1.0 - s) + a * s * (m - c), 1.0);
 }`,
   sensor: `
 vec4 run(ivec2 p) {
@@ -277,6 +399,10 @@ fn B0(q: vec2f) -> vec4f {
   let f = q - 0.5; let i = vec2i(floor(f)); let t = f - floor(f);
   return mix(mix(L0(i), L0(i + vec2i(1, 0)), t.x), mix(L0(i + vec2i(0, 1)), L0(i + vec2i(1, 1)), t.x), t.y);
 }
+fn B1(q: vec2f) -> vec4f {
+  let f = q - 0.5; let i = vec2i(floor(f)); let t = f - floor(f);
+  return mix(mix(L1(i), L1(i + vec2i(1, 0)), t.x), mix(L1(i + vec2i(0, 1)), L1(i + vec2i(1, 1)), t.x), t.y);
+}
 fn pcg3d(a: vec3u) -> vec3u {
   var v = a * 1664525u + 1013904223u;
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
@@ -308,30 +434,41 @@ fn run(p: vec2i) -> vec4f {
   rain: `
 fn run(p: vec2i) -> vec4f {
   var c = L0(p).rgb;
-  let I = U[0].x;
+  let amb = U[5].xyz;
+  let T = U[6].w;
+  c = c * T + amb * (1.0 - T);
+  c = mix(c, amb, U[5].w);
   let q = vec2f(p) + 0.5;
-  let a = U[0].y;
+  let a = U[4].w;
   let r = vec2f(cos(a) * q.x - sin(a) * q.y, sin(a) * q.x + cos(a) * q.y);
-  var acc = 0.0;
-  for (var l = 0; l < 3; l++) {
-    let sc = 1.0 + f32(l) * 0.7;
-    let cell = vec2f(7.0, U[1].x) * sc;
+  let lam = U[3].w;
+  for (var l = 2; l >= 0; l--) {
+    let Ly = U[l];
+    if (Ly.w <= 0.0) { continue; }
+    let cell = vec2f(U[4][l], U[3][l]);
     let g = r / cell;
     let gi = vec2i(floor(g));
-    let f = g - floor(g);
-    let h = pcg3d(vec3u(vec2u(gi + 100000), u32(U[0].z) + u32(l) * 7919u));
-    let pres = f32(h.x & 1023u) / 1023.0;
-    if (pres > I * 0.45) { continue; }
-    let x0 = 0.2 + 0.6 * f32(h.y & 1023u) / 1023.0;
-    let y0 = f32(h.z & 1023u) / 1023.0;
-    let dx = abs(f.x - x0) * cell.x;
-    let wd = U[1].y * sc * 0.5;
-    let along = fract(f.y - y0);
-    let m = (1.0 - smoothstep(0.0, wd, dx)) * step(along, 0.6) * sin(3.14159265 * along / 0.6);
-    acc += m * (0.5 + 0.5 * f32((h.x >> 10u) & 255u) / 255.0) / sc;
+    let f = (g - floor(g)) * cell;
+    let h = pcg3d(vec3u(vec2u(gi + 100000), u32(U[7].x) + u32(l) * 7919u));
+    let h2 = pcg3d(h ^ vec3u(0x9e3779b9u));
+    if (f32(h.x >> 8u) / 16777216.0 >= Ly.w) { continue; }
+    let u1 = (f32(h.y >> 8u) + 1.0) / 16777216.0;
+    let D = min(0.5 - log(u1) / lam, 6.0);
+    let v = 9.65 - 10.3 * exp(-0.6 * D);
+    let len = v * Ly.x;
+    let dpx = D * Ly.y;
+    let W = sqrt(dpx * dpx + Ly.z * Ly.z + 1.0);
+    let sg = W / 2.3548;
+    let tot = len + dpx;
+    let x0 = 2.0 * W + max(cell.x - 4.0 * W, 0.0) * f32(h.z >> 8u) / 16777216.0;
+    let y0 = W + max(cell.y - tot - 2.0 * W, 0.0) * f32(h2.x >> 8u) / 16777216.0;
+    let dx = f.x - x0;
+    let al = f.y - y0;
+    let across = exp(-dx * dx / (2.0 * sg * sg));
+    let along = smoothstep(-sg, sg, al) * (1.0 - smoothstep(tot - sg, tot + sg, al));
+    let alpha = min((dpx / tot) * (dpx / W) * U[7][l + 1] * across * along, 1.0);
+    c = mix(c, U[6].xyz, alpha);
   }
-  let haze = U[0].w;
-  c = mix(c, U[2].xyz * U[2].w, haze) + U[2].xyz * acc * U[1].z;
   return vec4f(c, 1.0);
 }`,
   lateral: `
@@ -354,31 +491,123 @@ fn run(p: vec2i) -> vec4f {
   }
   return vec4f(acc, 1.0);
 }`,
-  drops: `
+  field: `
 fn run(p: vec2i) -> vec4f {
-  var c = L0(p).rgb;
-  let N = i32(U[0].x);
   let q = vec2f(p) + 0.5;
-  for (var i = 0; i < N; i++) {
-    let d = textureLoad(T1, vec2i(i, 0), 0);
-    let v = q - d.xy;
-    let rr = length(v) / d.z;
-    if (rr < 1.0) {
-      let src = d.xy - v * U[0].y;
-      var s = vec3f(0.0);
-      let bl = d.z * 0.15;
-      for (var k = 0; k < 8; k++) {
-        let an = f32(k) * 0.78539816;
-        s += B0(src + bl * vec2f(cos(an), sin(an))).rgb;
-      }
-      s /= 8.0;
-      let edge = smoothstep(0.7, 1.0, rr);
-      let dc = mix(s * 1.08, s * 0.3, edge * 0.85);
-      let al = d.w * (1.0 - smoothstep(0.9, 1.0, rr));
-      c = mix(c, dc, al);
-    }
+  let v = q - U[0].xy;
+  let rp = length(v);
+  let rc = clamp(rp / U[0].z, 0.0, 1.0);
+  var sg = vec2f(0.0);
+  if (U[1].z > 0.5) {
+    var z = array<f32, 4>(0.0, 0.4, 0.7, 1.0);
+    var i = 0;
+    if (rc > 0.4) { i = 1; }
+    if (rc > 0.7) { i = 2; }
+    let t = (rc - z[i]) / (z[i + 1] - z[i]);
+    let k = vec2f(U[1].x, U[1].x + U[1].y);
+    sg = mix(k * z[i] * z[i], k * z[i + 1] * z[i + 1], t);
   }
+  let smax = max(sg.x, sg.y);
+  var c: vec3f;
+  if (smax < 0.05) { c = L0(p).rgb; }
+  else {
+    var rd = vec2f(1.0, 0.0);
+    if (rp > 1e-3) { rd = v / rp; }
+    let td = vec2f(-rd.y, rd.x);
+    let R = min(i32(ceil(3.0 * smax)), 8);
+    let s = max(sg, vec2f(0.05));
+    var acc = vec3f(0.0); var ws = 0.0;
+    for (var dy = -R; dy <= R; dy++) {
+      for (var dx = -R; dx <= R; dx++) {
+        let d = vec2f(f32(dx), f32(dy));
+        let a1 = dot(d, rd) / s.y; let a2 = dot(d, td) / s.x;
+        let w = exp(-0.5 * (a1 * a1 + a2 * a2));
+        acc += w * L0(p + vec2i(dx, dy)).rgb; ws += w;
+      }
+    }
+    c = acc / ws;
+  }
+  if (U[0].w > 0.5) { let cs = cos(atan(rp / U[1].w)); c *= cs * cs * cs * cs; }
   return vec4f(c, 1.0);
+}`,
+  dropfield: `
+fn run(p: vec2i) -> vec4f {
+  let q = vec2f(p) + 0.5;
+  let N = i32(U[0].x);
+  var h = 0.0; var cov = 0.0;
+  for (var i = 0; i < N; i++) {
+    let d0 = textureLoad(T1, vec2i(i, 0), 0);
+    let d1 = textureLoad(T1, vec2i(i, 1), 0);
+    var v = q - d0.xy;
+    let cr = cos(d1.y); let sr = sin(d1.y);
+    v = vec2f(cr * v.x + sr * v.y, -sr * v.x + cr * v.y);
+    v.y /= d1.x;
+    let rho = length(v);
+    if (rho > d0.z * 1.3) { continue; }
+    let ph = atan2(v.y, v.x);
+    let s = d1.z;
+    let ar = d0.z * (1.0 + 0.12 * sin(2.0 * ph + s) + 0.07 * sin(3.0 * ph + 2.1 * s) + 0.04 * sin(5.0 * ph + 3.7 * s));
+    let rn = rho / ar;
+    if (rn >= 1.0) { continue; }
+    let th = radians(d0.w);
+    let st = sin(th);
+    var hi = 0.0;
+    if (st > 1e-4) { hi = ar * (sqrt(1.0 / (st * st) - rn * rn) - cos(th) / st); }
+    h = max(h, hi);
+    cov = max(cov, 1.0 - smoothstep(1.0 - 1.5 / ar, 1.0, rn));
+  }
+  return vec4f(h, cov, 0.0, 1.0);
+}`,
+  droprefract: `
+fn run(p: vec2i) -> vec4f {
+  let f = L1(p);
+  if (f.y <= 0.0) { return vec4f(0.0); }
+  let g = 0.5 * vec2f(L1(p + vec2i(1, 0)).x - L1(p - vec2i(1, 0)).x, L1(p + vec2i(0, 1)).x - L1(p - vec2i(0, 1)).x);
+  let t = length(g);
+  let q = vec2f(p) + 0.5;
+  let al = atan(t);
+  let sn = U[0].y * sin(al);
+  var col: vec3f;
+  if (sn >= 1.0) { col = L0(p).rgb * U[0].w; }
+  else {
+    let dev = asin(sn) - al;
+    var dir = vec2f(0.0);
+    if (t > 1e-6) { dir = g / t; }
+    col = B0(q + dir * tan(dev) * U[0].x).rgb * U[0].z;
+  }
+  return vec4f((col - L0(p).rgb) * f.y, f.y);
+}`,
+  dropblur: `
+fn run(p: vec2i) -> vec4f {
+  let k = U[0].x; let rb = U[0].y;
+  let q = (vec2f(p) + 0.5) * k;
+  if (rb < 0.5) { return B0(q); }
+  let h = pcg3d(vec3u(vec2u(p), 77u));
+  let rot = f32(h.x >> 8u) / 16777216.0 * 6.2831853;
+  let n = i32(U[0].z);
+  var acc = vec4f(0.0);
+  for (var i = 0; i < n; i++) {
+    let rr = rb * sqrt((f32(i) + 0.5) / f32(n));
+    let an = f32(i) * 2.39996323 + rot;
+    acc += B0(q + rr * vec2f(cos(an), sin(an)));
+  }
+  return acc / f32(n);
+}`,
+  dropcomp: `
+fn run(p: vec2i) -> vec4f {
+  let c = L0(p).rgb;
+  let d = B1((vec2f(p) + 0.5) / U[0].x);
+  let a = clamp(d.a, 0.0, 1.0);
+  let s = U[0].y;
+  var m = vec3f(0.0);
+  if (s > 0.0) {
+    let S = S0();
+    for (var j = 0; j < 8; j++) {
+      for (var i = 0; i < 8; i++) { m += L0(vec2i((vec2f(f32(i), f32(j)) + 0.5) / 8.0 * S)).rgb; }
+    }
+    m /= 64.0;
+  }
+  return vec4f(c + d.rgb * (1.0 - s) + a * s * (m - c), 1.0);
 }`,
   sensor: `
 fn run(p: vec2i) -> vec4f {

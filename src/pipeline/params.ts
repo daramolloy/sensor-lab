@@ -1,4 +1,5 @@
 // All user-facing parameters, their defaults, and the story presets.
+import { type Camera, DEFAULT_CAMERA } from './camera';
 import {
   AS_SHOT_WB, T_REF_MS, type SensorParams, type Vec3, autoExposure, electrons, exposureEv, inputReadNoise,
 } from './math';
@@ -7,17 +8,30 @@ export type Demosaic = 'none' | 'bilinear' | 'mhc';
 
 export interface Params {
   weather: {
-    rain: number; // 0..1 streak density
+    rain: number; // rain rate, mm/h: drives the near streaks and the far-rain veil
     angle: number; // degrees from vertical
-    haze: number; // 0..1 veiling glare / scattering
-    drops: number; // droplets on the lens
-    dropSize: number; // mean radius, % of image width
+    haze: number; // 0..1 extra mist, on top of the rain veil
+    drops: number; // droplets on the cover glass
+    dropSize: number; // mean apparent radius, % of image width
+    contact: number; // contact angle of the drops on the glass, degrees (0 = flat film)
+    glare: boolean; // veiling glare: light scattered by the drops
   };
   optics: {
     defocus: number; // disc radius, px
     sigma: number; // Gaussian aberration sigma, px
     chromaLong: number; // longitudinal CA, px of extra defocus on R/B
     chromaLat: number; // lateral CA, 1e-3 magnification difference R vs B
+    focalMm: number; // camera: focal length
+    fNumber: number; // f-number
+    focusM: number; // focus distance
+    pixelUm: number; // pixel pitch
+    fill: number; // pixel aperture fill factor (linear), for the pixel MTF
+    glassMm: number; // cover glass distance in front of the lens
+    diffraction: boolean; // Airy PSF per channel from f-number, wavelength and pitch
+    field: boolean; // field-dependent blur: corner softening and astigmatism
+    corner: number; // extra blur sigma in the corner, px
+    astig: number; // extra tangential sigma in the corner, px
+    vignette: boolean; // natural cos^4 vignetting
   };
   sensor: {
     light: number; // log10 of scene light relative to daylight (0 = day, -2 = night)
@@ -52,9 +66,22 @@ export interface Params {
   };
 }
 
+function cameraOptics(c: Camera) {
+  return { focalMm: c.focalMm, fNumber: c.fNumber, focusM: c.focusM, pixelUm: c.pixelUm, fill: c.fill, glassMm: c.glassMm };
+}
+
+/** The physical camera described by the lens settings. */
+export function cameraOf(p: Params): Camera {
+  const o = p.optics;
+  return { focalMm: o.focalMm, fNumber: o.fNumber, focusM: o.focusM, pixelUm: o.pixelUm, fill: o.fill, glassMm: o.glassMm };
+}
+
 export const DEFAULTS: Params = {
-  weather: { rain: 0, angle: 12, haze: 0, drops: 0, dropSize: 4 },
-  optics: { defocus: 0, sigma: 0.7, chromaLong: 0, chromaLat: 0 }, // 0.7 px also stands in for the optical low-pass filter
+  weather: { rain: 0, angle: 12, haze: 0, drops: 0, dropSize: 4, contact: 60, glare: true },
+  optics: {
+    defocus: 0, sigma: 0.7, chromaLong: 0, chromaLat: 0, // 0.7 px also stands in for the optical low-pass filter
+    ...cameraOptics(DEFAULT_CAMERA), diffraction: true, field: false, corner: 1.5, astig: 1, vignette: false,
+  },
   sensor: { light: 0, exposureMs: T_REF_MS, gain: 1, ae: false, fullWell: 12000, readNoise: 2.5, blackLevel: 64, bits: 12, shot: true, read: true },
   isp: {
     black: true, demosaic: 'mhc', wb: true, wbShift: 0, gainEv: 0, ccm: true, ccmStrength: 1,
@@ -97,8 +124,8 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'cheap-lens', name: 'Cheap lens',
-    story: 'Defocus, softness and colour fringing from a low-cost lens. Watch MTF50 drop and small, distant objects disappear first.',
-    params: merge(DEFAULTS, { optics: { defocus: 2.2, sigma: 1.1, chromaLong: 0.8, chromaLat: 4 } }),
+    story: 'A low-cost lens: slightly out of focus, soft, with colour fringing, and much worse towards the corners, where field curvature and astigmatism smear points along the radius and natural vignetting darkens the image. Watch MTF50 drop, centre and corner, and small or off-centre objects disappear first.',
+    params: merge(DEFAULTS, { optics: { defocus: 2.2, sigma: 1.1, chromaLong: 0.8, chromaLat: 4, field: true, corner: 2.5, astig: 1.5, vignette: true } }),
   },
   {
     id: 'night', name: 'Night',
@@ -107,8 +134,8 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'rain', name: 'Rain',
-    story: 'Rain streaks, scattering haze and droplets on the lens. Droplets act as tiny inverted lenses and hide whatever is behind them.',
-    params: merge(DEFAULTS, { weather: { rain: 0.75, haze: 0.18, drops: 12, dropSize: 4.5 }, optics: { sigma: 0.8 }, sensor: { light: -0.5, exposureMs: 12.6 } }),
+    story: 'Heavy rain, 25 mm/h, under an overcast sky. Rain near the camera draws streaks whose length is fall speed times exposure time; rain further away is too small to resolve and adds up to a veil that lowers contrast. Drops on the cover glass, a few millimetres in front of the lens, are far out of focus: soft blobs, each an inverted wide-angle view, that also scatter light over the image.',
+    params: merge(DEFAULTS, { weather: { rain: 25, haze: 0.08, drops: 10, dropSize: 18 }, optics: { sigma: 0.8 }, sensor: { light: -0.5, exposureMs: 12.6 } }),
   },
   {
     id: 'over-sharpened', name: 'Over-sharpened',
