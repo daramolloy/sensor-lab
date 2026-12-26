@@ -69,7 +69,7 @@ function axes(ctx: CanvasRenderingContext2D, w: number, h: number, pad: Pad, xTi
 export function drawMtf(canvas: HTMLCanvasElement, mtf: Mtf): void {
   const { ctx, w, h } = setup(canvas);
   const pad = { l: 34, r: 10, t: 10, b: 22 };
-  const { X, Y } = axes(ctx, w, h, pad, [[0, '0'], [0.125, '.125'], [0.25, '.25'], [0.375, '.375'], [0.5, '0.5 cy/px']].map(([v, l]) => [v as number, l as string]) as [number, string][], [[0, '0'], [0.5, '0.5'], [1, '1']], 0.5);
+  const { X, Y } = axes(ctx, w, h, pad, [[0, '0'], [0.25, '.25'], [0.5, '.5']].map(([v, l]) => [v as number, l as string]) as [number, string][], [[0, '0'], [0.5, '0.5'], [1, '1']], 0.5);
   const acc = cssVar('--series-1');
   ctx.strokeStyle = acc; ctx.lineWidth = 2; ctx.lineJoin = 'round';
   ctx.beginPath();

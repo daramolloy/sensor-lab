@@ -19,6 +19,8 @@ export interface Gpu {
   /** Wait for the GPU to finish all submitted work. */
   sync(): Promise<void>;
   read(t: Tex): Promise<Float32Array>;
+  /** Resolves if the device is lost (WebGPU only). */
+  lost: Promise<string>;
 }
 
 // ---------------- WebGL2 ----------------
@@ -79,6 +81,7 @@ export function createWebGL2(canvas: HTMLCanvasElement): Gpu {
 
   return {
     kind: 'webgl2',
+    lost: new Promise<string>(() => undefined),
     canvas,
     texture: make,
     write(t, data) {
@@ -132,7 +135,8 @@ export async function createWebGPU(canvas: HTMLCanvasElement): Promise<Gpu> {
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: 'opaque' });
   let lost = false;
-  device.lost.then(() => { lost = true; });
+  device.lost.then((info) => { lost = true; console.warn('[sensor-lab] WebGPU device lost:', info.reason, info.message); });
+  device.addEventListener('uncapturederror', (e) => console.error('[sensor-lab] WebGPU error:', (e as GPUUncapturedErrorEvent).error.message));
 
   const layout = device.createBindGroupLayout({
     entries: [
@@ -195,6 +199,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement): Promise<Gpu> {
 
   return {
     kind: 'webgpu',
+    lost: device.lost.then((i) => `${i.reason}: ${i.message}`),
     canvas,
     texture: make,
     write(t, data) {

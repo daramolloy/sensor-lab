@@ -61,15 +61,15 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'sensor', title: 'Sensor', stage: 'sensor', controls: [
-      { kind: 'range', path: 'light', label: 'Scene light', min: -2.5, max: 0, step: 0.05, fmt: (v) => `${(Math.pow(10, v) * 100).toPrecision(2)}% daylight` },
+      { kind: 'range', path: 'light', label: 'Scene light', min: -2.5, max: 0, step: 0.05, fmt: (v) => { const p = Math.pow(10, v) * 100; return `${p >= 10 ? p.toFixed(0) : p >= 1 ? p.toFixed(1) : p.toFixed(2)}% daylight`; } },
       { kind: 'range', path: 'exposureEv', label: 'Exposure', min: -2, max: 3, step: 0.1, unit: ' EV' },
       { kind: 'range', path: 'gain', label: 'Analog gain', min: 1, max: 32, step: 0.5, fmt: (v) => `×${v}` },
       { kind: 'range', path: 'fullWell', label: 'Full well', min: 2000, max: 40000, step: 500, unit: ' e⁻' },
       { kind: 'range', path: 'readNoise', label: 'Read noise', min: 0, max: 20, step: 0.1, unit: ' e⁻' },
       { kind: 'range', path: 'blackLevel', label: 'Black level', min: 0, max: 256, step: 1, unit: ' DN₁₀' },
       { kind: 'range', path: 'bits', label: 'Bit depth', min: 6, max: 14, step: 1, unit: ' bit' },
-      { kind: 'check', path: 'shot', label: 'Shot noise' },
-      { kind: 'check', path: 'read', label: 'Read noise on' },
+      { kind: 'check', path: 'shot', label: 'Shot noise (photon statistics)' },
+      { kind: 'check', path: 'read', label: 'Read noise (electronics)' },
     ],
   },
   {
@@ -220,9 +220,6 @@ function updateOpticsViz() {
 
 // ---------- rendering and detection ----------
 
-const snap = document.createElement('canvas');
-const snapCtx = snap.getContext('2d', { willReadFrequently: true })!;
-
 function queueRender() {
   if (renderQueued || !pipe) return;
   renderQueued = true;
@@ -234,10 +231,7 @@ function frame() {
   if (!pipe || !current) return;
   const t0 = performance.now();
   if ($<HTMLInputElement>('live').checked) { pipe.seed = (pipe.seed + 1) >>> 0; pipe.invalidate('sensor'); }
-  pipe.split = -1;
   pipe.render(params);
-  // copy in the same task: a WebGPU canvas is only readable until the frame is presented
-  snapCtx.drawImage(gpu.canvas, 0, 0);
   gpu.sync().then(() => {
     pipeMs = performance.now() - t0;
     showTimes();
@@ -247,16 +241,27 @@ function frame() {
   if ($<HTMLInputElement>('live').checked && !reduceMotion.matches) queueRender();
 }
 
+const detCanvas = document.createElement('canvas');
+const detCtx = detCanvas.getContext('2d', { willReadFrequently: true })!;
+
+/**
+ * The detector reads the pipeline output texture back from the GPU rather than
+ * the visible canvas: canvas readback is not reliable for WebGPU canvases.
+ */
 async function runDetect() {
-  if (!detector || !current || detecting || !detectQueued) return;
+  if (!detector || !current || !pipe || detecting || !detectQueued) return;
   detectQueued = false;
   detecting = true;
   try {
-    // detector sees the processed frame with the split line off
-    const src = document.createElement('canvas');
-    src.width = snap.width; src.height = snap.height;
-    src.getContext('2d')!.drawImage(snap, 0, 0);
-    const { boxes, ms } = await detector.detect(src, current.w, current.h);
+    const cur = current, p = pipe;
+    const f = await p.readOutput();
+    if (cur !== current) return;
+    const img = new ImageData(p.w, p.h);
+    for (let i = 0; i < f.length; i++) img.data[i] = (i & 3) === 3 ? 255 : Math.round(f[i] * 255);
+    detCanvas.width = p.w; detCanvas.height = p.h;
+    detCtx.putImageData(img, 0, 0);
+    const { boxes, ms } = await detector.detect(detCanvas, cur.w, cur.h);
+    if (cur !== current) return;
     detMs = ms;
     lastBoxes = boxes;
     record(boxes);
@@ -355,7 +360,6 @@ async function loadBitmap(bmp: ImageBitmap, sample: Sample | null) {
   const img = ctx.getImageData(0, 0, w, h);
   pipe?.dispose();
   pipe = new Pipeline(gpu, img);
-  snap.width = w; snap.height = h;
   const orig = $<HTMLCanvasElement>('orig');
   orig.width = w; orig.height = h;
   orig.getContext('2d')!.drawImage(c, 0, 0);
@@ -426,6 +430,16 @@ async function main() {
   gpu = await createGpu($('gpu'), gpuPref);
   gpu.canvas.id = 'gpu';
   $('gpu-chip').textContent = `GPU ${gpu.kind === 'webgpu' ? 'WebGPU' : 'WebGL2'}`;
+  let leaving = false;
+  window.addEventListener('pagehide', () => { leaving = true; });
+  gpu.lost.then((why) => {
+    if (leaving) return;
+    // degrade gracefully: reload on the WebGL2 path
+    console.warn('[sensor-lab] GPU device lost, switching to WebGL2:', why);
+    const q = new URLSearchParams(location.search);
+    q.set('gpu', 'webgl2');
+    location.replace(`${location.pathname}?${q}`);
+  });
   for (const id of ['show-boxes', 'show-gt']) $(id).addEventListener('change', drawOverlay);
   $('split').addEventListener('change', () => { $('orig').hidden = !$<HTMLInputElement>('split').checked; });
   $('live').addEventListener('change', () => queueRender());

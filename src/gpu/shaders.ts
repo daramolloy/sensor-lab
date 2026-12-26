@@ -154,7 +154,10 @@ float P(ivec2 q) {
   q = abs(q);
   q = min(q, 2 * (s - 1) - q);
   float r = texelFetch(T0, q, 0).r;
-  return U[0].y > 0.5 ? (r - U[0].z) / (1.0 - U[0].z) : r;
+  float b = U[0].y > 0.5 ? (r - U[0].z) / (1.0 - U[0].z) : r;
+  // white balance gains on the raw, per CFA colour, before demosaicking (as in a real ISP)
+  int c = (q.y & 1) == 0 ? ((q.x & 1) == 0 ? 0 : 1) : ((q.x & 1) == 0 ? 1 : 2);
+  return b * U[1][c];
 }
 vec4 run(ivec2 p) {
   int x = p.x; int y = p.y;
@@ -390,7 +393,9 @@ fn P(a: vec2i) -> f32 {
   var q = abs(a);
   q = min(q, 2 * (s - 1) - q);
   let r = textureLoad(T0, q, 0).r;
-  return select(r, (r - U[0].z) / (1.0 - U[0].z), U[0].y > 0.5);
+  let b = select(r, (r - U[0].z) / (1.0 - U[0].z), U[0].y > 0.5);
+  let c = select(select(2, 1, (q.x & 1) == 0), select(1, 0, (q.x & 1) == 0), (q.y & 1) == 0);
+  return b * U[1][c];
 }
 fn run(p: vec2i) -> vec4f {
   let x = p.x; let y = p.y;

@@ -125,14 +125,15 @@ export class Pipeline {
     const s = p.sensor;
     const black = s.blackLevel / 1023;
     const mode = i.demosaic === 'none' ? 0 : i.demosaic === 'bilinear' ? 1 : 2;
-    this.pass('demosaic', [this.raw], this.U([mode, i.black ? 1 : 0, black, 0]), this.a);
-    let cur = this.a, nxt = this.b;
-    const swap = () => { const t = cur; cur = nxt; nxt = t; };
     const shift = i.wbShift;
     const wb = i.wb ? [AS_SHOT_WB[0] * Math.pow(2, shift * 0.6), AS_SHOT_WB[1], AS_SHOT_WB[2] * Math.pow(2, -shift * 0.6)] : [1, 1, 1];
+    // black level and white balance are applied to the raw mosaic, then demosaic
+    this.pass('demosaic', [this.raw], this.U([mode, i.black ? 1 : 0, black, 0], [wb[0], wb[1], wb[2], 0]), this.a);
+    let cur = this.a, nxt = this.b;
+    const swap = () => { const t = cur; cur = nxt; nxt = t; };
     const dg = (i.autoGain ? 1 / exposureScale(s) : 1) * Math.pow(2, i.gainEv);
     const m: Mat3 = i.ccm ? ccmWithStrength(CAM_TO_SRGB, i.ccmStrength) : IDENTITY3;
-    this.pass('color', [cur], this.U([m[0], m[1], m[2], 0], [m[3], m[4], m[5], 0], [m[6], m[7], m[8], 0], [wb[0], wb[1], wb[2], dg]), nxt);
+    this.pass('color', [cur], this.U([m[0], m[1], m[2], 0], [m[3], m[4], m[5], 0], [m[6], m[7], m[8], 0], [1, 1, 1, dg]), nxt);
     swap();
     if (i.denoise && i.denoiseStrength > 0) {
       this.pass('denoise', [cur], this.U([1.6, i.denoiseRange, i.denoiseStrength, 3]), nxt);

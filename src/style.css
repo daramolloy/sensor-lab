@@ -169,3 +169,7 @@ select { font: inherit; padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px
 @media (forced-colors: active) {
   .preset[aria-checked='true'] { outline: 2px solid CanvasText; }
 }
+
+@media (min-width: 981px) {
+  .panel { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow-y: auto; padding-right: 2px; scrollbar-width: thin; }
+}

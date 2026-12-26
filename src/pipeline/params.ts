@@ -51,7 +51,7 @@ export interface Params {
 
 export const DEFAULTS: Params = {
   weather: { rain: 0, angle: 12, haze: 0, drops: 0, dropSize: 4 },
-  optics: { defocus: 0, sigma: 0.5, chromaLong: 0, chromaLat: 0 },
+  optics: { defocus: 0, sigma: 0.7, chromaLong: 0, chromaLat: 0 }, // 0.7 px also stands in for the optical low-pass filter
   sensor: { light: 0, exposureEv: 0, gain: 1, fullWell: 12000, readNoise: 2.5, blackLevel: 64, bits: 12, shot: true, read: true },
   isp: {
     black: true, demosaic: 'mhc', wb: true, wbShift: 0, autoGain: true, gainEv: 0, ccm: true, ccmStrength: 1,
