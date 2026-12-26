@@ -80,15 +80,7 @@ h2 { font-size: 0.95rem; font-weight: 650; letter-spacing: 0.01em; }
 #orig { clip-path: inset(0 50% 0 0); border-right: 2px solid #fff; }
 #orig[hidden] { display: none; }
 #overlay { pointer-events: none; }
-#seg-overlay { pointer-events: none; opacity: 0.5; }
-#seg-overlay[hidden] { display: none; }
 .tile .v.small { font-size: 0.95rem; line-height: 1.35; padding-top: 0.3rem; }
-.seg-op { display: inline-flex; align-items: center; gap: 0.4rem; }
-.seg-op input { width: 6.5rem; accent-color: var(--accent); }
-.seg-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin: 0.5rem 0 0; padding: 0; font-size: 0.82rem; color: var(--muted); min-height: 1.2rem; }
-.seg-legend li { display: inline-flex; align-items: center; gap: 0.35rem; }
-.seg-legend .sw { width: 0.8rem; height: 0.8rem; border-radius: 3px; flex: none; }
-.seg-legend .mono { font-size: 11px; }
 .loading, .drop-hint {
   position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 1rem;
   color: #e6ebf2; background: rgba(5, 8, 15, 0.72); font-size: 0.95rem;

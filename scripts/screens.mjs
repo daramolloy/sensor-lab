@@ -21,15 +21,6 @@ for (const scheme of ['light', 'dark']) {
   }
   await page.close();
 }
-// full page with the segmentation results, on the rain preset
-const fp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-await fp.goto(`${base}?ep=wasm&gpu=webgl2&preset=rain&sample=000000138979`);
-await fp.waitForSelector('body[data-ready="1"]', { timeout: 120000 });
-await fp.waitForFunction(() => window.__lab.history.some((h) => h.miou !== null), null, { timeout: 60000 });
-await fp.waitForTimeout(300);
-await fp.screenshot({ path: 'docs/screens/segmentation-rain-full.png', fullPage: true });
-console.log('segmentation', JSON.stringify(await fp.evaluate(() => window.__lab.seg.last)));
-await fp.close();
 // drops on the cover glass at a small aperture (f/11): closer to focus, so their refraction shows
 const f11 = await browser.newPage({ viewport: { width: 1440, height: 1480 } });
 await f11.goto(`${base}?ep=wasm&gpu=webgl2&preset=rain&sample=000000393226`);

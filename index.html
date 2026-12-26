@@ -30,23 +30,19 @@
       <div class="viewer" id="viewer">
         <canvas id="gpu" aria-label="Simulated camera output" role="img"></canvas>
         <canvas id="orig" aria-hidden="true" hidden></canvas>
-        <canvas id="seg-overlay" aria-hidden="true"></canvas>
         <canvas id="overlay" aria-hidden="true"></canvas>
         <div class="drop-hint" id="drop-hint" hidden>Drop an image. It is processed on this device and never uploaded.</div>
-        <div class="loading" id="loading">Loading the camera and the models…</div>
+        <div class="loading" id="loading">Loading the camera and the detector…</div>
       </div>
       <div class="viewer-bar">
         <div class="toggles" role="group" aria-label="View">
           <label><input type="checkbox" id="show-boxes" checked /> Detections</label>
           <label><input type="checkbox" id="show-gt" /> Ground truth</label>
-          <label><input type="checkbox" id="show-seg" checked /> Segmentation</label>
-          <label class="seg-op">Opacity <input type="range" id="seg-opacity" min="0" max="1" step="0.05" value="0.5" aria-label="Segmentation overlay opacity" /></label>
           <label><input type="checkbox" id="split" /> Compare with original</label>
           <label><input type="checkbox" id="live" /> Live noise</label>
         </div>
         <div class="times mono" id="times" aria-live="off"></div>
       </div>
-      <ul class="seg-legend" id="seg-legend" aria-label="Segmentation classes in view"></ul>
 
       <div class="samples" role="group" aria-label="Sample images">
         <div class="thumbs" id="thumbs"></div>
@@ -78,31 +74,17 @@
         <p class="legend"><span class="key k1"></span> this camera <span class="key k2"></span> clean reference image</p>
         <details class="table-view">
           <summary>Table of recent runs</summary>
-          <table><thead><tr><th>#</th><th>Boxes</th><th>Mean conf.</th><th>Recall vs GT</th><th>Agreement with clean</th><th>Seg. mIoU vs clean</th></tr></thead><tbody id="runs"></tbody></table>
+          <table><thead><tr><th>#</th><th>Boxes</th><th>Mean conf.</th><th>Recall vs GT</th><th>Agreement with clean</th></tr></thead><tbody id="runs"></tbody></table>
         </details>
       </section>
 
-      <section class="results" aria-labelledby="seg-h">
-        <h2 id="seg-h">What the segmenter sees</h2>
-        <div class="tiles" id="seg-tiles" aria-live="polite"></div>
-        <div class="history">
-          <figure>
-            <figcaption>Segmentation mIoU vs the clean image, last 40 runs</figcaption>
-            <canvas id="hist-seg" role="img" aria-label="Segmentation mIoU history chart"></canvas>
-          </figure>
-          <figure>
-            <figcaption>Pixel agreement with the clean image</figcaption>
-            <canvas id="hist-segacc" role="img" aria-label="Segmentation pixel agreement history chart"></canvas>
-          </figure>
-        </div>
-      </section>
     </section>
 
     <aside class="panel" id="controls" aria-label="Camera controls"></aside>
   </main>
 
   <footer class="foot">
-    <p>All processing runs in your browser. Detector: YOLOX-nano (Megvii, Apache-2.0); segmenter: LRASPP-MobileNetV3 (torchvision, BSD-3-Clause); both on ONNX Runtime Web. Images: COCO 2017, CC BY 2.0. <a href="./credits.html">Credits</a>.</p>
+    <p>All processing runs in your browser. Detector: YOLOX-nano (Megvii, Apache-2.0) on ONNX Runtime Web. Images: COCO 2017, CC BY 2.0. <a href="./credits.html">Credits</a>.</p>
   </footer>
   <script type="module" src="/src/main.ts"></script>
 </body>

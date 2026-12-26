@@ -1,4 +1,4 @@
-// Shared ONNX Runtime Web loader for the detector and the segmenter.
+// Shared ONNX Runtime Web loader for the detector (and the planned feature matchers).
 // WebGPU execution provider when an adapter exists, WASM otherwise.
 import type * as Ort from 'onnxruntime-web';
 

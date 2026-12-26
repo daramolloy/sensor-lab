@@ -1,0 +1,13 @@
+// Cloudflare Workers static assets: the site is the Vite build in ./dist, no Worker code.
+// public/_headers is copied to dist/_headers and applied by Workers static assets
+// (cross-origin isolation for multi-threaded WASM, cache rules).
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "sensor-lab",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // a static multi-page site, not an SPA: unknown paths (including /models/* and /assets/*) are a plain 404
+    "not_found_handling": "none"
+  }
+}
