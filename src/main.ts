@@ -3,7 +3,7 @@ import '@fontsource/jetbrains-mono/400.css';
 import './style.css';
 import { createGpu, type Gpu } from './gpu/backend';
 import { Pipeline, type Stage } from './pipeline/render';
-import { DEFAULTS, PRESETS, type Params, clone } from './pipeline/params';
+import { DEFAULTS, PRESETS, type Params, clone, exposureInfo } from './pipeline/params';
 import { makePsf, mtfFromKernel } from './pipeline/math';
 import { createDetector, type Detector } from './detect/yolox';
 import { type Box, match, meanScore } from './detect/metrics';
@@ -35,7 +35,7 @@ let activePreset = 'clean';
 // ---------- controls ----------
 
 type Ctl =
-  | { kind: 'range'; path: string; label: string; min: number; max: number; step: number; unit?: string; fmt?: (v: number) => string; help?: string }
+  | { kind: 'range'; path: string; label: string; min: number; max: number; step: number; unit?: string; fmt?: (v: number) => string; help?: string; log?: boolean }
   | { kind: 'check'; path: string; label: string; help?: string }
   | { kind: 'select'; path: string; label: string; options: [string, string][] };
 
@@ -62,8 +62,9 @@ const SECTIONS: Section[] = [
   {
     id: 'sensor', title: 'Sensor', stage: 'sensor', controls: [
       { kind: 'range', path: 'light', label: 'Scene light', min: -2.5, max: 0, step: 0.05, fmt: (v) => { const p = Math.pow(10, v) * 100; return `${p >= 10 ? p.toFixed(0) : p >= 1 ? p.toFixed(1) : p.toFixed(2)}% daylight`; } },
-      { kind: 'range', path: 'exposureEv', label: 'Exposure', min: -2, max: 3, step: 0.1, unit: ' EV' },
-      { kind: 'range', path: 'gain', label: 'Analog gain', min: 1, max: 32, step: 0.5, fmt: (v) => `×${v}` },
+      { kind: 'check', path: 'ae', label: 'Auto exposure (time first, then gain)' },
+      { kind: 'range', path: 'exposureMs', label: 'Exposure time', min: -0.6, max: 2, step: 0.01, log: true, fmt: fmtMs },
+      { kind: 'range', path: 'gain', label: 'Analogue gain', min: 1, max: 16, step: 0.25, fmt: (v) => `×${v} (ISO ${Math.round(100 * v)})` },
       { kind: 'range', path: 'fullWell', label: 'Full well', min: 2000, max: 40000, step: 500, unit: ' e⁻' },
       { kind: 'range', path: 'readNoise', label: 'Read noise', min: 0, max: 20, step: 0.1, unit: ' e⁻' },
       { kind: 'range', path: 'blackLevel', label: 'Black level', min: 0, max: 256, step: 1, unit: ' DN₁₀' },
@@ -78,8 +79,7 @@ const SECTIONS: Section[] = [
       { kind: 'select', path: 'demosaic', label: 'Demosaic', options: [['none', 'Off (raw mosaic)'], ['bilinear', 'Bilinear'], ['mhc', 'Malvar-He-Cutler']] },
       { kind: 'check', path: 'wb', label: 'White balance' },
       { kind: 'range', path: 'wbShift', label: 'WB shift (cool to warm)', min: -1, max: 1, step: 0.02, fmt: (v) => v.toFixed(2) },
-      { kind: 'check', path: 'autoGain', label: 'Auto digital gain' },
-      { kind: 'range', path: 'gainEv', label: 'Extra digital gain', min: -2, max: 2, step: 0.1, unit: ' EV' },
+      { kind: 'range', path: 'gainEv', label: 'Digital gain', min: -2, max: 2, step: 0.1, unit: ' EV' },
       { kind: 'check', path: 'ccm', label: 'Colour correction matrix' },
       { kind: 'range', path: 'ccmStrength', label: 'CCM strength', min: 0, max: 1.5, step: 0.05, fmt: (v) => v.toFixed(2) },
       { kind: 'check', path: 'denoise', label: 'Denoise (bilateral)' },
@@ -133,7 +133,10 @@ function buildPanel() {
           <input type="range" id="${id}" min="${ctl.min}" max="${ctl.max}" step="${ctl.step}" />`;
         const el = row.querySelector('input')!;
         const out = row.querySelector('output')!;
-        el.addEventListener('input', () => { setVal(sec, ctl.path, parseFloat(el.value)); out.value = fmt(ctl, parseFloat(el.value)); changed(sec.stage); });
+        el.addEventListener('input', () => {
+          const v = ctl.log ? +Math.pow(10, parseFloat(el.value)).toPrecision(3) : parseFloat(el.value);
+          setVal(sec, ctl.path, v); out.value = fmt(ctl, v); changed(sec.stage);
+        });
         inputs.push({ sec, ctl, el, out });
       } else if (ctl.kind === 'check') {
         row.innerHTML = `<label><input type="checkbox" id="${id}" /> ${ctl.label}</label>`;
@@ -147,6 +150,13 @@ function buildPanel() {
         inputs.push({ sec, ctl, el });
       }
       body.append(row);
+    }
+    if (sec.id === 'sensor') {
+      const info = document.createElement('p');
+      info.className = 'exp-info mono';
+      info.id = 'exp-info';
+      info.setAttribute('aria-live', 'polite');
+      body.append(info);
     }
     const reset = document.createElement('button');
     reset.type = 'button';
@@ -163,8 +173,33 @@ function syncInputs() {
   for (const { sec, ctl, el, out } of inputs) {
     const v = getVal(sec, ctl.path);
     if (ctl.kind === 'check') (el as HTMLInputElement).checked = !!v;
-    else el.value = String(v);
+    else el.value = String(ctl.kind === 'range' && ctl.log ? Math.log10(v as number) : v);
     if (out && ctl.kind === 'range') out.value = fmt(ctl, v as number);
+  }
+  updateExposureInfo();
+}
+
+function fmtMs(v: number) { return v >= 10 ? `${v.toFixed(0)} ms` : v >= 1 ? `${v.toFixed(1)} ms` : `${v.toFixed(2)} ms`; }
+
+/** Effective exposure readout; with auto exposure on, the time and gain sliders show what AE chose. */
+function updateExposureInfo() {
+  const el = document.getElementById('exp-info');
+  if (!el) return;
+  const x = exposureInfo(params.sensor);
+  const ev = `${x.ev >= 0 ? '+' : '−'}${Math.abs(x.ev).toFixed(1)}`;
+  el.textContent = `Exposure ${ev} EV vs clean · ${fmtMs(x.exposureMs)} × ${x.gain.toFixed(2)} · white ${Math.round(x.whiteElectrons)} e⁻ · clips at ${Math.round(x.clipElectrons)} e⁻ · read ${x.readNoiseE.toFixed(1)} e⁻`;
+  for (const { sec, ctl, el: input, out } of inputs) {
+    if (sec.id !== 'sensor' || (ctl.path !== 'exposureMs' && ctl.path !== 'gain') || ctl.kind !== 'range') continue;
+    input.disabled = params.sensor.ae;
+    if (params.sensor.ae) {
+      const v = ctl.path === 'gain' ? x.gain : x.exposureMs;
+      input.value = String(ctl.log ? Math.log10(v) : v);
+      if (out) out.value = `auto ${fmt(ctl, +v.toPrecision(3))}`;
+    } else {
+      const v = params.sensor[ctl.path];
+      input.value = String(ctl.log ? Math.log10(v) : v);
+      if (out) out.value = fmt(ctl, v);
+    }
   }
 }
 
@@ -199,6 +234,7 @@ function changed(stage: Stage, keepPreset = false) {
     $('story').textContent = 'Custom settings.';
   }
   pipe?.invalidate(stage);
+  updateExposureInfo();
   if (stage === 'scene') updateOpticsViz();
   queueRender();
 }
@@ -474,6 +510,8 @@ window.__lab = {
   params,
   changed,
   colorRoundTrip: () => pipe!.colorRoundTrip(),
+  readOutput: () => pipe!.readOutput(),
+  get exposure() { return exposureInfo(params.sensor); },
   readRaw: () => pipe!.readRaw(),
   readScene: () => pipe!.readScene(),
   get size() { return current ? { w: current.w, h: current.h } : null; },

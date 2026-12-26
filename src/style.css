@@ -146,6 +146,8 @@ figcaption { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.25rem; }
 .ctl output { color: var(--muted); font-size: 12px; }
 .ctl.check label { display: inline-flex; gap: 0.45rem; align-items: center; font-size: 0.86rem; cursor: pointer; }
 .ctl.select { display: grid; gap: 0.25rem; font-size: 0.86rem; }
+.ctl.range input:disabled { opacity: 0.45; }
+.exp-info { margin: 0.2rem 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
 select { font: inherit; padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 .reset { justify-self: start; font: 0.8rem var(--font); background: none; border: none; color: var(--accent); cursor: pointer; padding: 0.2rem 0; text-decoration: underline; }
 .optics-viz { display: grid; grid-template-columns: 110px 1fr; gap: 0.7rem; padding: 0 1rem 0.6rem; }

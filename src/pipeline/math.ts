@@ -139,12 +139,23 @@ export function gaussPair(x: number, y: number, seed: number): [number, number] 
 
 // ---------- sensor ----------
 
+/** Reference exposure time: white in daylight reaches SIGNAL_REF electrons. */
+export const T_REF_MS = 4;
+/** Electrons collected from a white surface in daylight at T_REF_MS (pixel area x QE x aperture). */
+export const SIGNAL_REF = 12000;
+/** Read noise split at unity gain: pre-gain (pixel source follower) and post-gain (ADC) parts; squares sum to 1. */
+export const READ_PRE = 0.6;
+export const READ_POST = 0.8;
+export const GAIN_MAX = 16;
+/** Longest exposure auto exposure will use before it adds gain (30 fps video). */
+export const AE_MAX_MS = 33.3;
+
 export interface SensorParams {
-  light: number; // scene illumination relative to daylight
-  exposureEv: number; // exposure time in stops
-  gain: number; // analog gain
-  fullWell: number; // electrons at saturation (gain 1)
-  readNoise: number; // electrons rms
+  light: number; // scene illumination relative to daylight (linear)
+  exposureMs: number; // exposure time
+  gain: number; // analogue gain, applied before the ADC
+  fullWell: number; // pixel capacity in electrons; at gain 1 it maps to the ADC full scale
+  readNoise: number; // electrons rms at gain 1 (pre- and post-gain parts combined)
   blackLevel: number; // fraction of full scale
   bits: number; // ADC bit depth
   shot: boolean;
@@ -152,7 +163,7 @@ export interface SensorParams {
 }
 
 export const DEFAULT_SENSOR: SensorParams = {
-  light: 1, exposureEv: 0, gain: 1, fullWell: 12000, readNoise: 2.5,
+  light: 1, exposureMs: T_REF_MS, gain: 1, fullWell: 12000, readNoise: 2.5,
   blackLevel: 64 / 1023, bits: 12, shot: true, read: true,
 };
 
@@ -163,23 +174,66 @@ export function bayerChannel(x: number, y: number): 0 | 1 | 2 {
   return xo === 0 ? 1 : 2;
 }
 
-/** Mean electrons for a linear camera value. */
+/** Mean photo-electrons for a linear camera value: scene light x exposure time. Gain does not add photons. */
 export function electrons(v: number, p: SensorParams): number {
-  return Math.max(v, 0) * p.light * Math.pow(2, p.exposureEv) * p.fullWell;
+  return Math.max(v, 0) * p.light * (p.exposureMs / T_REF_MS) * SIGNAL_REF;
 }
 
-/** Sensor model for one photosite: returns the quantised raw value in [0,1] (black level included). */
+/**
+ * Read noise referred to the input, in electrons. The post-gain (ADC) part is
+ * divided by the gain, so higher gain lowers the relative read noise.
+ */
+export function inputReadNoise(p: SensorParams): number {
+  return p.readNoise * Math.hypot(READ_PRE, READ_POST / p.gain);
+}
+
+/** Exposure value of the capture relative to the reference: log2(light x time / t_ref x gain). */
+export function exposureEv(p: SensorParams): number {
+  return Math.log2(p.light * (p.exposureMs / T_REF_MS) * p.gain);
+}
+
+/** Auto exposure: lengthen the exposure up to AE_MAX_MS, then add gain, to reach the reference exposure. */
+export function autoExposure(light: number): { exposureMs: number; gain: number } {
+  const exposureMs = Math.min(T_REF_MS / light, AE_MAX_MS);
+  const gain = Math.min(Math.max(T_REF_MS / (light * exposureMs), 1), GAIN_MAX);
+  return { exposureMs, gain };
+}
+
+/**
+ * Sensor model for one photosite: returns the quantised raw value in [0,1]
+ * (black level included). Photons -> electrons (shot noise) + read noise ->
+ * full-well clip -> analogue gain -> ADC clip and quantisation.
+ */
 export function sensorPixel(v: number, x: number, y: number, seed: number, p: SensorParams): number {
   const e = electrons(v, p);
   const [n1, n2] = gaussPair(x, y, seed);
   let ne = e;
   if (p.shot) ne += Math.sqrt(e) * n1;
-  if (p.read) ne += p.readNoise * n2;
+  if (p.read) ne += inputReadNoise(p) * n2;
+  ne = Math.min(ne, p.fullWell);
   const norm = (ne * p.gain) / p.fullWell;
   let dn = norm * (1 - p.blackLevel) + p.blackLevel;
   dn = Math.min(Math.max(dn, 0), 1);
   const q = Math.pow(2, p.bits) - 1;
   return Math.round(dn * q) / q;
+}
+
+/**
+ * Black level subtraction and white balance on the raw mosaic, as the GPU
+ * demosaic pass does it. After the gains, every sample is clipped to the white
+ * point min(wb): a clipped photosite times its WB gain would otherwise overshoot
+ * and blown highlights would turn magenta.
+ */
+export function whiteBalanceRaw(raw: Float32Array, w: number, h: number, wb: Vec3, black: number, clip = true): Float32Array {
+  const white = Math.min(wb[0], wb[1], wb[2]);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const v = ((raw[i] - black) / (1 - black)) * wb[bayerChannel(x, y)];
+      out[i] = clip ? Math.min(v, white) : v;
+    }
+  return out;
 }
 
 /** Mosaic an RGB image (Float32 interleaved RGB, w*h*3) into RGGB raw (w*h). */

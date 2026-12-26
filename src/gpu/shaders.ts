@@ -143,7 +143,8 @@ vec4 run(ivec2 p) {
   float rad = sqrt(-2.0 * log(u1));
   float n1 = rad * cos(6.28318531 * u2);
   float n2 = rad * sin(6.28318531 * u2);
-  float ne = e + U[1].z * sqrt(e) * n1 + U[1].w * U[0].z * n2;
+  // read noise is input-referred (pre- and post-gain parts combined); the pixel saturates at the full well
+  float ne = min(e + U[1].z * sqrt(e) * n1 + U[1].w * U[0].z * n2, U[2].x);
   float dn = clamp(ne * U[0].y * (1.0 - U[0].w) + U[0].w, 0.0, 1.0);
   dn = floor(dn * U[1].x + 0.5) / U[1].x;
   return vec4(dn, dn, dn, 1.0);
@@ -157,7 +158,8 @@ float P(ivec2 q) {
   float b = U[0].y > 0.5 ? (r - U[0].z) / (1.0 - U[0].z) : r;
   // white balance gains on the raw, per CFA colour, before demosaicking (as in a real ISP)
   int c = (q.y & 1) == 0 ? ((q.x & 1) == 0 ? 0 : 1) : ((q.x & 1) == 0 ? 1 : 2);
-  return b * U[1][c];
+  // clip to the white point after WB: clipped green x gain would otherwise leave R/B above G (magenta)
+  return min(b * U[1][c], U[1].w);
 }
 vec4 run(ivec2 p) {
   int x = p.x; int y = p.y;
@@ -187,7 +189,7 @@ vec4 run(ivec2 p) {
   else if (ch == 2) o = vec3(rbBR, gRB, v);
   else if ((y & 1) == 0) o = vec3(hG, v, vG);
   else o = vec3(vG, v, hG);
-  return vec4(o, 1.0);
+  return vec4(min(o, vec3(U[1].w)), 1.0);
 }`,
   color: `
 vec4 run(ivec2 p) {
@@ -390,7 +392,7 @@ fn run(p: vec2i) -> vec4f {
   let rad = sqrt(-2.0 * log(u1));
   let n1 = rad * cos(6.28318531 * u2);
   let n2 = rad * sin(6.28318531 * u2);
-  let ne = e + U[1].z * sqrt(e) * n1 + U[1].w * U[0].z * n2;
+  let ne = min(e + U[1].z * sqrt(e) * n1 + U[1].w * U[0].z * n2, U[2].x);
   var dn = clamp(ne * U[0].y * (1.0 - U[0].w) + U[0].w, 0.0, 1.0);
   dn = floor(dn * U[1].x + 0.5) / U[1].x;
   return vec4f(dn, dn, dn, 1.0);
@@ -403,7 +405,8 @@ fn P(a: vec2i) -> f32 {
   let r = textureLoad(T0, q, 0).r;
   let b = select(r, (r - U[0].z) / (1.0 - U[0].z), U[0].y > 0.5);
   let c = select(select(2, 1, (q.x & 1) == 0), select(1, 0, (q.x & 1) == 0), (q.y & 1) == 0);
-  return b * U[1][c];
+  // clip to the white point after WB: clipped green x gain would otherwise leave R/B above G (magenta)
+  return min(b * U[1][c], U[1].w);
 }
 fn run(p: vec2i) -> vec4f {
   let x = p.x; let y = p.y;
@@ -433,7 +436,7 @@ fn run(p: vec2i) -> vec4f {
   else if (ch == 2) { o = vec3f(rbBR, gRB, v); }
   else if ((y & 1) == 0) { o = vec3f(hG, v, vG); }
   else { o = vec3f(vG, v, hG); }
-  return vec4f(o, 1.0);
+  return vec4f(min(o, vec3f(U[1].w)), 1.0);
 }`,
   color: `
 fn run(p: vec2i) -> vec4f {

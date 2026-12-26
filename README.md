@@ -21,7 +21,7 @@ URL parameters: `?preset=night`, `?sample=000000538364`, `?gpu=webgl2|webgpu`, `
 
 `src/gpu/shaders.ts` holds every stage as a WGSL (WebGPU) and GLSL ES 3.0 (WebGL2) fragment pass; `src/pipeline/math.ts` is the CPU reference of the same maths that the unit tests check, and `src/pipeline/render.ts` chains the passes:
 
-scene (sRGB) → unprocess (Brooks et al. 2019) → rain and haze → lateral CA → PSF convolution → lens droplets → Bayer RGGB sensor (exposure, shot and read noise, black level, gain, bit depth) → black level and white balance on raw → demosaic (bilinear / Malvar-He-Cutler) → digital gain and CCM → bilateral denoise → tone and gamma → unsharp mask.
+scene (sRGB) → unprocess (Brooks et al. 2019) → rain and haze → lateral CA → PSF convolution → lens droplets → Bayer RGGB sensor (scene light × exposure time → electrons, shot noise, full-well clip, analogue gain, read noise, black level, ADC clip and bit depth; optional auto exposure) → black level and white balance on raw, clipped to the white point → demosaic (bilinear / Malvar-He-Cutler) → digital gain and CCM → bilateral denoise → tone and gamma → unsharp mask.
 
 The detector (`src/detect/`) reads the output texture back from the GPU, letterboxes it to 416 × 416 and runs YOLOX-nano with ONNX Runtime Web (WebGPU execution provider when an adapter exists, WASM otherwise).
 
