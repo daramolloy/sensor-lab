@@ -478,6 +478,26 @@ window.__lab = {
   readScene: () => pipe!.readScene(),
   get size() { return current ? { w: current.w, h: current.h } : null; },
   get seed() { return pipe?.seed; },
+  /** Median timings: full pipeline (from scene), ISP only, and the detector. */
+  async bench(n = 10) {
+    const med = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
+    const run = async (stage: Stage) => {
+      const t: number[] = [];
+      for (let i = 0; i < n; i++) {
+        pipe!.invalidate(stage);
+        const t0 = performance.now();
+        pipe!.render(params);
+        await gpu.sync();
+        t.push(performance.now() - t0);
+      }
+      return med(t);
+    };
+    const full = await run('scene');
+    const isp = await run('isp');
+    const d: number[] = [];
+    for (let i = 0; i < Math.min(n, 5); i++) d.push((await detector!.detect(detCanvas, current!.w, current!.h)).ms);
+    return { full, isp, detector: med(d), size: [current!.w, current!.h], psf: pipe!.psf?.size };
+  },
 };
 
 reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) $<HTMLInputElement>('live').checked = false; });

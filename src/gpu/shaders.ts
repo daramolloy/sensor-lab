@@ -201,14 +201,22 @@ vec4 run(ivec2 p) {
   int R = int(U[0].w);
   float ss = U[0].x; float sr = U[0].y;
   vec3 acc = vec3(0.0); float ws = 0.0;
+  vec3 gs = vec3(0.0); float wg = 0.0;
   for (int dy = -R; dy <= R; dy++)
     for (int dx = -R; dx <= R; dx++) {
       vec3 c = L0(p + ivec2(dx, dy)).rgb;
       vec3 d = pow(max(c, 0.0), vec3(0.4545)) - g0;
-      float w = exp(-float(dx * dx + dy * dy) / (2.0 * ss * ss) - dot(d, d) / (2.0 * sr * sr));
+      float sp = exp(-float(dx * dx + dy * dy) / (2.0 * ss * ss));
+      float w = sp * exp(-dot(d, d) / (2.0 * sr * sr));
       acc += w * c; ws += w;
+      gs += sp * c; wg += sp;
     }
-  return vec4(mix(c0, acc / ws, U[0].z), 1.0);
+  // luma: edge-preserving bilateral; chroma: plain Gaussian, as ISPs denoise colour harder than luma
+  vec3 Lw = vec3(0.2126, 0.7152, 0.0722);
+  vec3 b = mix(c0, acc / ws, U[0].z);
+  vec3 g = gs / wg;
+  vec3 chroma = mix(c0 - dot(c0, Lw), g - dot(g, Lw), U[0].z);
+  return vec4(dot(b, Lw) + chroma, 1.0);
 }`,
   tone: `
 float l2s(float v) { v = clamp(v, 0.0, 1.0); return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
@@ -439,15 +447,22 @@ fn run(p: vec2i) -> vec4f {
   let R = i32(U[0].w);
   let ss = U[0].x; let sr = U[0].y;
   var acc = vec3f(0.0); var ws = 0.0;
+  var gs = vec3f(0.0); var wg = 0.0;
   for (var dy = -R; dy <= R; dy++) {
     for (var dx = -R; dx <= R; dx++) {
       let c = L0(p + vec2i(dx, dy)).rgb;
       let d = pow(max(c, vec3f(0.0)), vec3f(0.4545)) - g0;
-      let w = exp(-f32(dx * dx + dy * dy) / (2.0 * ss * ss) - dot(d, d) / (2.0 * sr * sr));
+      let sp = exp(-f32(dx * dx + dy * dy) / (2.0 * ss * ss));
+      let w = sp * exp(-dot(d, d) / (2.0 * sr * sr));
       acc += w * c; ws += w;
+      gs += sp * c; wg += sp;
     }
   }
-  return vec4f(mix(c0, acc / ws, U[0].z), 1.0);
+  let Lw = vec3f(0.2126, 0.7152, 0.0722);
+  let b = mix(c0, acc / ws, U[0].z);
+  let g = gs / wg;
+  let chroma = mix(c0 - dot(c0, Lw), g - dot(g, Lw), U[0].z);
+  return vec4f(dot(b, Lw) + chroma, 1.0);
 }`,
   tone: `
 fn l2s(a: f32) -> f32 { let v = clamp(a, 0.0, 1.0); return select(1.055 * pow(v, 1.0 / 2.4) - 0.055, v * 12.92, v <= 0.0031308); }

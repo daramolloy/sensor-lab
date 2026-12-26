@@ -10,7 +10,7 @@ export default defineConfig({
   reporter: [['list']],
   use: { baseURL: 'http://127.0.0.1:4399/', browserName: 'chromium', headless: true, viewport: { width: 1360, height: 900 } },
   webServer: {
-    command: 'npx vite preview --port 4399 --strictPort --host 127.0.0.1',
+    command: 'npx vite preview --port 4399 --strictPort --host 127.0.0.1 --bypass-lock',
     url: 'http://127.0.0.1:4399/',
     reuseExistingServer: false,
     timeout: 60_000,

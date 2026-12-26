@@ -1,0 +1,32 @@
+# Sensor Lab
+
+What the camera does to what the AI sees. An interactive camera simulator that runs entirely in the browser: lens PSF and MTF, Bayer sensor noise, a toggleable ISP and rain, with a live YOLOX-nano object detector reading the result.
+
+![Rain preset](docs/screens/rain.png)
+
+## Run
+
+```sh
+npm install
+npm run dev        # development server
+npm run build      # static bundle in dist/ (relative paths, embeddable under any base such as /lab)
+npm run preview    # serve dist/ on http://localhost:4322
+npm test           # unit tests, build, Playwright end-to-end tests (chromium)
+npm run screens    # regenerate docs/screens (needs the preview running)
+```
+
+URL parameters: `?preset=night`, `?sample=000000538364`, `?gpu=webgl2|webgpu`, `?ep=wasm|webgpu` (detector backend).
+
+## Pipeline
+
+`src/gpu/shaders.ts` holds every stage as a WGSL (WebGPU) and GLSL ES 3.0 (WebGL2) fragment pass; `src/pipeline/math.ts` is the CPU reference of the same maths that the unit tests check, and `src/pipeline/render.ts` chains the passes:
+
+scene (sRGB) → unprocess (Brooks et al. 2019) → rain and haze → lateral CA → PSF convolution → lens droplets → Bayer RGGB sensor (exposure, shot and read noise, black level, gain, bit depth) → black level and white balance on raw → demosaic (bilinear / Malvar-He-Cutler) → digital gain and CCM → bilateral denoise → tone and gamma → unsharp mask.
+
+The detector (`src/detect/`) reads the output texture back from the GPU, letterboxes it to 416 × 416 and runs YOLOX-nano with ONNX Runtime Web (WebGPU execution provider when an adapter exists, WASM otherwise).
+
+## Data and licences
+
+- Code: MIT (LICENSE).
+- Model: `public/models/yolox_nano.onnx`, the official YOLOX 0.1.1rc0 export, Megvii, Apache-2.0.
+- Images: eight COCO 2017 val images with licence CC BY 2.0 (COCO licence id 4); boxes from the COCO annotations (CC BY 4.0). `scripts/pick_samples.py` and `scripts/fetch_samples.py` reproduce the selection. See `credits.html`.

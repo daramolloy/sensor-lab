@@ -78,3 +78,10 @@ test('every preset renders and the detector keeps running', async ({ page }) => 
   const t = await page.evaluate(() => (window as any).__lab.times);
   console.log(`last pipeline ${t.pipeMs.toFixed(1)} ms, detector ${t.detMs.toFixed(0)} ms (headless, software GL)`);
 });
+
+test('credits page lists every sample image with its licence, and the model licence', async ({ page }) => {
+  await page.goto('./credits.html');
+  await expect(page.locator('#credits li')).toHaveCount(8);
+  await expect(page.locator('#credits li').first()).toContainText('CC BY 2.0');
+  await expect(page.locator('main')).toContainText('Apache License 2.0');
+});

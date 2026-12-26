@@ -80,7 +80,7 @@ export interface Preset {
 }
 
 const LOW_LIGHT: DeepPartial<Params> = {
-  sensor: { light: -1.7, exposureEv: 1, gain: 6, readNoise: 3.5, bits: 10 },
+  sensor: { light: -1.85, exposureEv: 1, gain: 8, readNoise: 3.5, bits: 10 },
 };
 
 export const PRESETS: Preset[] = [
@@ -96,7 +96,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'night', name: 'Night',
-    story: 'About 2% of daylight. The ISP digital gain brings the brightness back, but not the photons: shot noise and read noise rise and confidence falls.',
+    story: 'About 1.4% of daylight. The ISP digital gain brings the brightness back, but not the photons: shot noise and read noise rise and confidence falls.',
     params: merge(DEFAULTS, { ...LOW_LIGHT, isp: { denoise: true, denoiseStrength: 0.5 } }),
   },
   {

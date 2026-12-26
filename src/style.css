@@ -173,3 +173,10 @@ select { font: inherit; padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px
 @media (min-width: 981px) {
   .panel { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow-y: auto; padding-right: 2px; scrollbar-width: thin; }
 }
+
+@media (max-width: 640px) {
+  .samples { flex-wrap: nowrap; }
+  .thumbs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .thumb { flex: 0 0 auto; width: 72px; height: 48px; }
+  .own { flex: 0 0 auto; width: 84px; height: 48px; }
+}

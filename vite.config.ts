@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 
@@ -11,4 +12,5 @@ export default defineConfig({
   },
   optimizeDeps: { exclude: ['onnxruntime-web'] },
   preview: { port: 4322, strictPort: true },
+  test: { include: ['tests/unit/**/*.test.ts'] },
 });
