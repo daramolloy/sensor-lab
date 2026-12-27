@@ -4,7 +4,7 @@
 // integer pixel p. Inputs: textures T0..T2 (rgba32f, unfiltered) and 8 vec4 uniforms U.
 
 export const PASS_NAMES = [
-  'unprocess', 'rain', 'dropfield', 'droprefract', 'dropblur', 'dropcomp', 'lateral', 'psf', 'field', 'sensor', 'demosaic', 'color', 'denoise', 'tone', 'sharpen', 'present',
+  'unprocess', 'rain', 'dropfield', 'droprefract', 'dropblur', 'dropcomp', 'lateral', 'remap', 'psf', 'field', 'sensor', 'demosaic', 'color', 'denoise', 'tone', 'sharpen', 'present',
 ] as const;
 export type PassName = (typeof PASS_NAMES)[number];
 
@@ -114,6 +114,14 @@ vec4 run(ivec2 p) {
   float r = B0(c + (q - c) / (1.0 + U[0].x)).r;
   float b = B0(c + (q - c) / (1.0 + U[0].y)).b;
   return vec4(r, L0(p).g, b, 1.0);
+}`,
+  remap: `
+// Geometric remap (lens distortion, undistortion, resampling grids): T1 holds per output
+// pixel the input position to read (rg, pixel-centre coordinates) and its weight (b, 0 = outside).
+vec4 run(ivec2 p) {
+  vec4 m = L1(p);
+  if (m.b <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+  return vec4(B0(m.xy).rgb * m.b, 1.0);
 }`,
   psf: `
 vec4 run(ivec2 p) {
@@ -478,6 +486,12 @@ fn run(p: vec2i) -> vec4f {
   let r = B0(c + (q - c) / (1.0 + U[0].x)).r;
   let b = B0(c + (q - c) / (1.0 + U[0].y)).b;
   return vec4f(r, L0(p).g, b, 1.0);
+}`,
+  remap: `
+fn run(p: vec2i) -> vec4f {
+  let m = L1(p);
+  if (m.b <= 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  return vec4f(B0(m.xy).rgb * m.b, 1.0);
 }`,
   psf: `
 fn run(p: vec2i) -> vec4f {

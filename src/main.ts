@@ -10,6 +10,7 @@ import { createDetector, type Detector } from './detect/yolox';
 import { type Box, match, meanScore } from './detect/metrics';
 import { drawHistory, drawPsf, drawSystemMtf, cssVar } from './ui/charts';
 import { info as ortInfo } from './ort';
+import { actualFov, buildDistortMap, imagePoint, remapImage, isIdentity, lensFor, mapBox, rectifiedLens, type Intrinsics, type Undistort } from './pipeline/distortion';
 import samples from './data/samples.json';
 
 interface Sample { id: string; title: string; alt: string; file: string; width: number; height: number; gt: { cls: string; box: number[] }[] }
@@ -41,7 +42,7 @@ type Ctl =
   | { kind: 'check'; path: string; label: string; help?: string }
   | { kind: 'select'; path: string; label: string; options: [string, string][] };
 
-interface Section { id: keyof Params; title: string; stage: Stage; controls: Ctl[]; extra?: string; open?: boolean }
+interface Section { id: keyof Params; key?: string; title: string; stage: Stage; controls: Ctl[]; extra?: string; open?: boolean }
 
 const SECTIONS: Section[] = [
   {
@@ -75,6 +76,21 @@ const SECTIONS: Section[] = [
     ],
   },
   {
+    id: 'optics', title: 'Lens geometry', stage: 'scene', key: 'geometry', extra: 'geometry', controls: [
+      { kind: 'select', path: 'model', label: 'Projection', options: [['pinhole', 'Rectilinear (Brown-Conrady)'], ['fisheye', 'Fisheye (equidistant)']] },
+      { kind: 'range', path: 'fov', label: 'Field of view (sets the focal length)', min: 30, max: 175, step: 1, unit: '°' },
+      { kind: 'check', path: 'fit', label: 'Fit the photo (focal length with no black corners)' },
+      { kind: 'range', path: 'sceneFov', label: 'Field of view of the photo (assumed)', min: 40, max: 120, step: 1, unit: '°' },
+      { kind: 'range', path: 'ppx', label: 'Principal point x', min: -10, max: 10, step: 0.1, unit: '%' },
+      { kind: 'range', path: 'ppy', label: 'Principal point y', min: -10, max: 10, step: 0.1, unit: '%' },
+      { kind: 'range', path: 'k1', label: 'Radial k1 (− barrel, + pincushion)', min: -0.6, max: 0.6, step: 0.005, fmt: (v) => v.toFixed(3) },
+      { kind: 'range', path: 'k2', label: 'Radial k2', min: -0.3, max: 0.3, step: 0.005, fmt: (v) => v.toFixed(3) },
+      { kind: 'range', path: 'k3', label: 'Radial k3', min: -0.1, max: 0.1, step: 0.002, fmt: (v) => v.toFixed(3) },
+      { kind: 'range', path: 'p1', label: 'Tangential p1 (rectilinear only)', min: -0.03, max: 0.03, step: 0.0005, fmt: (v) => v.toFixed(4) },
+      { kind: 'range', path: 'p2', label: 'Tangential p2 (rectilinear only)', min: -0.03, max: 0.03, step: 0.0005, fmt: (v) => v.toFixed(4) },
+    ],
+  },
+  {
     id: 'sensor', title: 'Sensor', stage: 'sensor', controls: [
       { kind: 'range', path: 'light', label: 'Scene light', min: -2.5, max: 0, step: 0.05, fmt: (v) => { const p = Math.pow(10, v) * 100; return `${p >= 10 ? p.toFixed(0) : p >= 1 ? p.toFixed(1) : p.toFixed(2)}% daylight`; } },
       { kind: 'check', path: 'ae', label: 'Auto exposure (time first, then gain)' },
@@ -105,6 +121,7 @@ const SECTIONS: Section[] = [
       { kind: 'range', path: 'sharpenRadius', label: 'Sharpen radius', min: 0.5, max: 3, step: 0.1, unit: ' px' },
       { kind: 'check', path: 'tone', label: 'Tone curve' },
       { kind: 'check', path: 'gamma', label: 'sRGB gamma' },
+      { kind: 'select', path: 'undistort', label: 'Undistort (rectify the lens)', options: [['off', 'Off'], ['crop', 'Crop: no black border'], ['full', 'Full view: keep every pixel']] },
       { kind: 'range', path: 'contrast', label: 'Contrast', min: 0.5, max: 2, step: 0.01, fmt: (v) => v.toFixed(2) },
       { kind: 'range', path: 'saturation', label: 'Saturation', min: 0, max: 2, step: 0.01, fmt: (v) => v.toFixed(2) },
     ],
@@ -173,6 +190,13 @@ function buildPanel() {
       }
       body.append(row);
     }
+    if (sec.extra === 'geometry' || (sec.id === 'isp')) {
+      const info = document.createElement('p');
+      info.className = 'exp-info mono';
+      info.id = sec.extra === 'geometry' ? 'lens-info' : 'rect-info';
+      info.setAttribute('aria-live', 'polite');
+      body.append(info);
+    }
     if (sec.id === 'sensor') {
       const info = document.createElement('p');
       info.className = 'exp-info mono';
@@ -184,7 +208,12 @@ function buildPanel() {
     reset.type = 'button';
     reset.className = 'reset';
     reset.textContent = `Reset ${sec.title.toLowerCase()}`;
-    reset.addEventListener('click', () => { Object.assign(params[sec.id], clone(DEFAULTS)[sec.id]); syncInputs(); changed(sec.stage); });
+    reset.addEventListener('click', () => {
+      // reset only this section's controls (two sections share the optics parameters)
+      const d = clone(DEFAULTS)[sec.id] as Record<string, unknown>;
+      for (const c of sec.controls) setVal(sec, c.path, d[c.path]);
+      syncInputs(); changed(sec.stage);
+    });
     body.append(reset);
     det.append(body);
     panel.append(det);
@@ -199,6 +228,42 @@ function syncInputs() {
     if (out && ctl.kind === 'range') out.value = fmt(ctl, v as number);
   }
   updateExposureInfo();
+  updateLensInfo();
+}
+
+/** Lens geometry readout, the auto focal length when fitting, and the cost of undistortion. */
+function updateLensInfo() {
+  const el = document.getElementById('lens-info');
+  const o = params.optics;
+  const w = current?.w ?? 640, h = current?.h ?? 480;
+  const lens = lensFor(o, w, h);
+  const fovOf = (f: number) => (o.model === 'fisheye' ? (w / 2 / f) * 2 : 2 * Math.atan(w / 2 / f)) * 180 / Math.PI;
+  for (const { sec, ctl, el: input, out } of inputs) {
+    if (sec.key !== 'geometry' || ctl.kind !== 'range') continue;
+    if (ctl.path === 'fov') {
+      input.disabled = o.fit;
+      const v = o.fit ? fovOf(lens.f) : o.fov;
+      input.value = String(v);
+      if (out) out.value = o.fit ? `fit ${v.toFixed(0)}°` : fmt(ctl, v);
+    }
+    if (ctl.path === 'p1' || ctl.path === 'p2') input.disabled = o.model === 'fisheye';
+  }
+  if (el) {
+    el.textContent = isIdentity(o) ? 'Ideal pinhole, same view as the photo: no remapping.'
+      : `focal ${lens.f.toFixed(0)} px · actual horizontal FOV ${actualFov(o, w, h).toFixed(0)}° · black: outside the photo's view`;
+  }
+  const r = document.getElementById('rect-info');
+  if (r) {
+    const u = params.isp.undistort;
+    if (u === 'off' || isIdentity(o)) r.textContent = u === 'off' ? '' : 'Undistort: nothing to rectify.';
+    else {
+      const rl = rectifiedLens(o, u, w, h, lens);
+      const scale = rl.f / lens.f;
+      r.textContent = u === 'crop'
+        ? `Undistort (crop): centre magnified ×${scale.toFixed(2)}; edges are stretched from fewer camera pixels, so they are softer`
+        : `Undistort (full view): centre shrunk to ×${scale.toFixed(2)} of the camera's resolution; black borders where no pixel exists`;
+    }
+  }
 }
 
 function fmtMs(v: number) { return v >= 10 ? `${v.toFixed(0)} ms` : v >= 1 ? `${v.toFixed(1)} ms` : `${v.toFixed(2)} ms`; }
@@ -257,6 +322,8 @@ function changed(stage: Stage, keepPreset = false) {
   }
   pipe?.invalidate(stage);
   updateExposureInfo();
+  updateLensInfo();
+  geomKey = '';
   if (stage === 'scene') updateOpticsViz();
   queueRender();
 }
@@ -279,7 +346,7 @@ function updateOpticsViz() {
     $('mtf50').textContent = `MTF50 ${f50(where === 'corner' ? corner : centre)} cy/px`;
     const w = current?.w ?? 640;
     $('mtf-info').textContent = `MTF50 centre ${f50(centre)} cy/px (${Math.round(centre.mtf50Lpmm)} lp/mm) · corner ${f50(corner)} cy/px (${Math.round(corner.mtf50Lpmm)} lp/mm) · `
-      + `Airy disc ${(2.44 * 0.54 * o.fNumber).toFixed(1)} µm · FOV ${fieldOfViewDeg(cam, w).toFixed(0)}° · drops blurred over ${blurCirclePx(cam, cam.glassMm * 1e-3).toFixed(0)} px`;
+      + `Airy disc ${(2.44 * 0.54 * o.fNumber).toFixed(1)} µm · thin-lens FOV ${fieldOfViewDeg(cam, w).toFixed(0)}° (blur and rain only; the view is set in Lens geometry) · drops blurred over ${blurCirclePx(cam, cam.glassMm * 1e-3).toFixed(0)} px`;
   }
 }
 
@@ -338,16 +405,33 @@ async function runDetect() {
   }
 }
 
-function gtEval(boxes: Box[]) {
+// ground truth and the clean-image boxes live in photo coordinates: map them through the lens
+let geomKey = '';
+let mapped: { gt: Box[]; clean: Box[] | null } = { gt: [], clean: null };
+function mappedRefs() {
+  if (!current) return mapped;
+  const o = params.optics, u: Undistort = params.isp.undistort;
+  const key = JSON.stringify([o.model, o.fov, o.sceneFov, o.fit, o.ppx, o.ppy, o.k1, o.k2, o.k3, o.p1, o.p2, u, current.w, current.h, current.clean?.length]);
+  if (key === geomKey) return mapped;
+  geomKey = key;
+  const m = (b: Box[]) => b.map((x) => mapBox(x, o, u, current!.w, current!.h)).filter((x): x is Box => !!x);
+  mapped = { gt: m(current.gt), clean: current.clean ? m(current.clean) : null };
+  return mapped;
+}
+
+function gtEval(boxes: Box[], gtIn?: Box[]) {
   if (!current || !current.gt.length) return null;
-  const big = current.gt.filter((g) => g.w * g.h >= 32 * 32 * current!.scale * current!.scale);
+  const gt = gtIn ?? mappedRefs().gt;
+  // small objects are judged at their size in the photo (boxes shrink near the edge of a wide lens)
+  const big = gt.filter((g) => g.w * g.h >= 32 * 32 * current!.scale * current!.scale);
   return match(boxes, big, 0.5);
 }
 
 function record(boxes: Box[]) {
   if (!current) return;
   const g = gtEval(boxes);
-  const agree = current.clean ? match(boxes, current.clean, 0.5).f1 : 0;
+  const refs = mappedRefs();
+  const agree = refs.clean ? match(boxes, refs.clean, 0.5).f1 : 0;
   history.push({ conf: meanScore(boxes), recall: g ? g.recall : null, agree, count: boxes.length });
   if (history.length > 200) history.shift();
   updateResults();
@@ -357,7 +441,7 @@ function updateResults() {
   if (!current) return;
   const h = history[history.length - 1];
   const clean = current.clean ?? [];
-  const gClean = gtEval(clean);
+  const gClean = gtEval(clean, current.gt);
   const tiles: [string, string, string][] = [
     ['Boxes', h ? String(h.count) : '–', `clean ${clean.length}${current.gt.length ? ` · truth ${current.gt.length}` : ''}`],
     ['Mean confidence', h ? h.conf.toFixed(2) : '–', `clean ${meanScore(clean).toFixed(2)}`],
@@ -394,9 +478,10 @@ function drawOverlay() {
   ctx.textBaseline = 'top';
   if ($<HTMLInputElement>('show-gt').checked) {
     ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    for (const g of current.gt) ctx.strokeRect(g.x * s, g.y * s, g.w * s, g.h * s);
+    for (const g of mappedRefs().gt) ctx.strokeRect(g.x * s, g.y * s, g.w * s, g.h * s);
     ctx.setLineDash([]);
   }
+  if ($<HTMLInputElement>('show-grid').checked) drawGrid(ctx, s);
   if (!$<HTMLInputElement>('show-boxes').checked) return;
   const col = cssVar('--box');
   for (const b of lastBoxes) {
@@ -408,6 +493,34 @@ function drawOverlay() {
     ctx.fillStyle = col; ctx.fillRect(b.x * s - 1, ty, tw, 16);
     ctx.fillStyle = '#04121a'; ctx.fillText(label, b.x * s + 3, ty + 2);
   }
+}
+
+/** Straight lines of the scene, drawn where the lens puts them (straight again after undistortion). */
+function drawGrid(ctx: CanvasRenderingContext2D, s: number) {
+  if (!current) return;
+  const o: Intrinsics = params.optics, u = params.isp.undistort, w = current.w, h = current.h;
+  const lens = lensFor(o, w, h);
+  const rl = u !== 'off' && !isIdentity(o) ? rectifiedLens(o, u, w, h, lens) : undefined;
+  ctx.save();
+  ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255, 214, 10, 0.85)';
+  const N = 10, M = 48;
+  const line = (f: (t: number) => [number, number]) => {
+    ctx.beginPath();
+    let pen = false;
+    for (let i = 0; i <= M; i++) {
+      const [sx, sy] = f(i / M);
+      const p = imagePoint(sx, sy, o, u, w, h, lens, rl);
+      if (!p) { pen = false; continue; }
+      if (pen) ctx.lineTo(p[0] * s, p[1] * s); else ctx.moveTo(p[0] * s, p[1] * s);
+      pen = true;
+    }
+    ctx.stroke();
+  };
+  for (let k = 0; k <= N; k++) {
+    line((t) => [(w * k) / N, h * t]);
+    line((t) => [w * t, (h * k) / N]);
+  }
+  ctx.restore();
 }
 
 // ---------- images ----------
@@ -433,6 +546,7 @@ async function loadBitmap(bmp: ImageBitmap, sample: Sample | null) {
   current = { sample, w, h, scale: sx, clean: null, gt };
   history.length = 0;
   lastBoxes = [];
+  geomKey = '';
   $('viewer').style.aspectRatio = `${w} / ${h}`;
   $('gpu').setAttribute('aria-label', `Simulated camera output: ${sample ? sample.alt : 'your image'}`);
   for (const t of document.querySelectorAll<HTMLButtonElement>('.thumb')) t.setAttribute('aria-pressed', String(t.dataset.id === sample?.id));
@@ -505,7 +619,7 @@ async function main() {
     q.set('gpu', 'webgl2');
     location.replace(`${location.pathname}?${q}`);
   });
-  for (const id of ['show-boxes', 'show-gt']) $(id).addEventListener('change', drawOverlay);
+  for (const id of ['show-boxes', 'show-gt', 'show-grid']) $(id).addEventListener('change', drawOverlay);
   $('split').addEventListener('change', () => { $('orig').hidden = !$<HTMLInputElement>('split').checked; });
   $('live').addEventListener('change', () => queueRender());
   window.addEventListener('resize', () => { drawOverlay(); updateResults(); updateOpticsViz(); });
@@ -548,6 +662,7 @@ window.__lab = {
   get ort() { return { ...ortInfo }; },
   get size() { return current ? { w: current.w, h: current.h } : null; },
   get seed() { return pipe?.seed; },
+  geometry: { buildDistortMap, remapImage, mapped: () => mappedRefs() },
   /** Median timings: full pipeline (from scene), ISP only, and the detector. */
   async bench(n = 10) {
     const med = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];

@@ -6,6 +6,7 @@ import {
   mulberry32, type Psf,
 } from './math';
 import { type Params, cameraOf, digitalGain, sensorModel, wbGains } from './params';
+import { buildDistortMap, buildRectifyMap, isIdentity } from './distortion';
 import { type Camera, N_WATER, blurCirclePx, mpLambda, rainLayers, rainVeil } from './camera';
 
 export type Stage = 'scene' | 'sensor' | 'isp';
@@ -24,6 +25,10 @@ export class Pipeline {
   private dropLow: Tex | null = null;
   private sceneExposure = -1;
   private psfKey = '';
+  private distTex: Tex | null = null;
+  private distKey = '';
+  private rectTex: Tex | null = null;
+  private rectKey = '';
   /** Radius (px) of the defocus disc the drops were blurred with in the last render. */
   dropBlur = 0;
   psf: Psf | null = null;
@@ -42,7 +47,7 @@ export class Pipeline {
   }
 
   dispose(): void {
-    for (const t of [this.src, this.a, this.b, this.sceneOut, this.raw, this.out, this.psfTex, this.dropTex, this.dropField, this.dropPre, this.dropLow]) if (t) this.gpu.destroy(t);
+    for (const t of [this.src, this.a, this.b, this.sceneOut, this.raw, this.out, this.psfTex, this.dropTex, this.dropField, this.dropPre, this.dropLow, this.distTex, this.rectTex]) if (t) this.gpu.destroy(t);
   }
 
   invalidate(stage: Stage): void {
@@ -118,6 +123,17 @@ export class Pipeline {
     const o = p.optics;
     if (o.chromaLat !== 0) {
       this.pass('lateral', [cur], this.U([o.chromaLat * 1e-3, -o.chromaLat * 1e-3, 0, 0]), nxt);
+      swap();
+    }
+    // lens geometry: intrinsics and distortion, before the blur (the remap map is rebuilt only when they change)
+    if (!isIdentity(o)) {
+      const key = JSON.stringify([o.model, o.fov, o.sceneFov, o.fit, o.ppx, o.ppy, o.k1, o.k2, o.k3, o.p1, o.p2]);
+      if (key !== this.distKey || !this.distTex) {
+        const map = buildDistortMap(o, this.w, this.h);
+        if (!this.distTex) this.distTex = this.gpu.texture(this.w, this.h, map); else this.gpu.write(this.distTex, map);
+        this.distKey = key;
+      }
+      this.pass('remap', [cur, this.distTex], this.U([0, 0, 0, 0]), nxt);
       swap();
     }
     // the PSF (with its Airy FFTs) only depends on the lens settings: rebuild it only when they change
@@ -225,10 +241,23 @@ export class Pipeline {
     }
     this.pass('tone', [cur], this.U([i.tone ? 1 : 0, i.gamma ? 1 : 0, i.contrast, i.saturation]), nxt);
     swap();
+    const o = p.optics;
+    const rectify = i.undistort !== 'off' && !isIdentity(o);
+    const last = rectify ? nxt : this.out;
     if (i.sharpen && i.sharpenAmount > 0) {
-      this.pass('sharpen', [cur], this.U([i.sharpenAmount, i.sharpenRadius, 0.002, 0]), this.out);
+      this.pass('sharpen', [cur], this.U([i.sharpenAmount, i.sharpenRadius, 0.002, 0]), last);
     } else {
-      this.pass('color', [cur], this.U([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [1, 1, 1, 1]), this.out);
+      this.pass('color', [cur], this.U([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [1, 1, 1, 1]), last);
+    }
+    if (rectify) {
+      // undistortion: resample the processed image onto a pinhole camera (crop: no black border; full: all pixels)
+      const key = JSON.stringify([i.undistort, o.model, o.fov, o.sceneFov, o.fit, o.ppx, o.ppy, o.k1, o.k2, o.k3, o.p1, o.p2]);
+      if (key !== this.rectKey || !this.rectTex) {
+        const map = buildRectifyMap(o, i.undistort as 'crop' | 'full', this.w, this.h);
+        if (!this.rectTex) this.rectTex = this.gpu.texture(this.w, this.h, map); else this.gpu.write(this.rectTex, map);
+        this.rectKey = key;
+      }
+      this.pass('remap', [last, this.rectTex], this.U([0, 0, 0, 0]), this.out);
     }
   }
 

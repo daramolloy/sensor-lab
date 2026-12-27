@@ -1,5 +1,6 @@
 // All user-facing parameters, their defaults, and the story presets.
 import { type Camera, DEFAULT_CAMERA } from './camera';
+import { DEFAULT_INTRINSICS, type Intrinsics, type Undistort } from './distortion';
 import {
   AS_SHOT_WB, T_REF_MS, type SensorParams, type Vec3, autoExposure, electrons, exposureEv, inputReadNoise,
 } from './math';
@@ -16,7 +17,7 @@ export interface Params {
     contact: number; // contact angle of the drops on the glass, degrees (0 = flat film)
     glare: boolean; // veiling glare: light scattered by the drops
   };
-  optics: {
+  optics: Intrinsics & {
     defocus: number; // disc radius, px
     sigma: number; // Gaussian aberration sigma, px
     chromaLong: number; // longitudinal CA, px of extra defocus on R/B
@@ -61,6 +62,7 @@ export interface Params {
     sharpenRadius: number;
     tone: boolean;
     gamma: boolean;
+    undistort: Undistort; // rectify the lens distortion: off, crop (no black border) or full view
     contrast: number;
     saturation: number;
   };
@@ -81,12 +83,13 @@ export const DEFAULTS: Params = {
   optics: {
     defocus: 0, sigma: 0.7, chromaLong: 0, chromaLat: 0, // 0.7 px also stands in for the optical low-pass filter
     ...cameraOptics(DEFAULT_CAMERA), diffraction: true, field: false, corner: 1.5, astig: 1, vignette: false,
+    ...DEFAULT_INTRINSICS,
   },
   sensor: { light: 0, exposureMs: T_REF_MS, gain: 1, ae: false, fullWell: 12000, readNoise: 2.5, blackLevel: 64, bits: 12, shot: true, read: true },
   isp: {
     black: true, demosaic: 'mhc', wb: true, wbShift: 0, gainEv: 0, ccm: true, ccmStrength: 1,
     denoise: false, denoiseStrength: 0.6, denoiseRange: 0.06, sharpen: true, sharpenAmount: 0.4, sharpenRadius: 1,
-    tone: true, gamma: true, contrast: 1, saturation: 1,
+    tone: true, gamma: true, undistort: 'off', contrast: 1, saturation: 1,
   },
 };
 
@@ -157,6 +160,16 @@ export const PRESETS: Preset[] = [
       ...LOW_LIGHT,
       isp: { gainEv: NIGHT_GAIN, denoise: true, denoiseStrength: 0.35, denoiseRange: 0.05, sharpen: false, contrast: 1, saturation: 1 },
     }),
+  },
+  {
+    id: 'wide-angle', name: 'Cheap wide-angle',
+    story: 'A low-cost wide-angle lens with strong barrel distortion: straight lines bow outwards and objects near the edges are squeezed. The detector reads this distorted image. Turn on Undistort in the ISP to see what rectification recovers, and what it costs: stretched, softer edges (crop) or black borders (full view). Show the grid to see the geometry.',
+    params: merge(DEFAULTS, { optics: { sceneFov: 100, fov: 100, k1: -0.32, k2: 0.09, k3: -0.01, p1: 0.002, p2: -0.001, fit: true, sigma: 0.9 } }),
+  },
+  {
+    id: 'fisheye-drone', name: 'Fisheye drone camera',
+    story: 'An equidistant fisheye, as on many drones and action cameras: image radius proportional to the angle off axis, so a very wide view fits on the sensor, and everything away from the centre shrinks and bends. Objects near the edge become small and curved. Undistort to a pinhole view and see how much of the frame it can keep.',
+    params: merge(DEFAULTS, { optics: { model: 'fisheye', sceneFov: 110, fov: 150, k1: -0.02, fit: true, focalMm: 1.6, sigma: 0.8 } }),
   },
 ];
 
