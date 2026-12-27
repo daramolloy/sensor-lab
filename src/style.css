@@ -196,3 +196,18 @@ select { font: inherit; padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px
 .res-charts figure { min-width: 0; }
 
 .results .note { color: var(--muted); font-size: 0.8rem; max-width: 72ch; margin: 0.3rem 0 0.6rem; }
+
+/* mode switch and tracker view */
+.mode-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.7rem; }
+.viewer canvas#track { position: static; width: 100%; height: auto; display: block; }
+.viewer canvas#track[hidden] { display: none; }
+.tracker .note { color: var(--muted); font-size: 0.85rem; max-width: 72ch; }
+.track-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.2rem 1rem; margin: 0.4rem 0; }
+.tracker .toggles { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin: 0.3rem 0; }
+.track-history { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.track-compare { margin-top: 0.5rem; font-size: 0.85rem; border-collapse: collapse; }
+.track-compare td, .track-compare th { padding: 0.2rem 0.7rem; text-align: left; border-bottom: 1px solid var(--line); }
+
+/* the hidden attribute always wins over display rules */
+[hidden] { display: none !important; }
+.tracker { margin-top: 1.2rem; }

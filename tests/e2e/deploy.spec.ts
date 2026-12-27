@@ -23,7 +23,7 @@ test('every file in dist is under 24 MiB, only the ORT wasm builds that are used
   // only the two ONNX Runtime builds the app loads: plain WASM and JSPI (WebGPU EP); never Asyncify or JSEP
   const wasm = big.map((x) => x.f).filter((f) => f.endsWith('.wasm')).map((f) => f.replace(/-[A-Za-z0-9_-]{8}\.wasm$/, '.wasm')).sort();
   expect(wasm).toEqual(['assets/ort-wasm-simd-threaded.jspi.wasm', 'assets/ort-wasm-simd-threaded.wasm']);
-  expect(big.filter((x) => x.f.endsWith('.onnx')).map((x) => x.f)).toEqual(['models/yolox_nano.onnx']);
+  expect(big.filter((x) => x.f.endsWith('.onnx')).map((x) => x.f).sort()).toEqual(['models/xfeat.onnx', 'models/yolox_nano.onnx']);
   const h = readFileSync(join(DIST, '_headers'), 'utf8');
   expect(h).toMatch(/Cross-Origin-Opener-Policy: same-origin/);
   expect(h).toMatch(/Cross-Origin-Embedder-Policy: require-corp/);

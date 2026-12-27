@@ -219,3 +219,31 @@ export function drawSweep(canvas: HTMLCanvasElement, xLabels: string[], series: 
   ctx.fillStyle = ink;
   for (const e of ends) ctx.fillText(e.label, w - pad.r + 6, e.y);
 }
+
+/** Rolling history of one tracker score (last `cap` runs), with a direct label at the end. */
+export function drawSeries(canvas: HTMLCanvasElement, pts: (number | null)[], ymax: number, label: (v: number) => string, cap = 40): void {
+  const { ctx, w, h } = setup(canvas);
+  const pad = { l: 34, r: 76, t: 8, b: 10 };
+  const fmtTick = (v: number) => (ymax >= 10 ? v.toFixed(0) : v.toFixed(1).replace(/^0\./, '.'));
+  const { X, Y } = axes(ctx, w, h, pad, [], [[0, fmtTick(0)], [0.5, fmtTick(ymax / 2)], [1, fmtTick(ymax)]], cap - 1);
+  const data = pts.slice(-cap);
+  const start = cap - data.length;
+  const col = cssVar('--series-1');
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  let pen = false, lx = 0, ly = 0, lastV: number | null = null;
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    if (v === null || !Number.isFinite(v)) { pen = false; continue; }
+    const x = X(start + i), y = Y(Math.min(v / ymax, 1));
+    if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    pen = true; lx = x; ly = y; lastV = v;
+  }
+  ctx.stroke();
+  if (lastV !== null) {
+    const x = lx, y = ly;
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = cssVar('--fg'); ctx.font = '11px "JetBrains Mono", monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(label(lastV), w - pad.r + 6, y);
+  }
+}

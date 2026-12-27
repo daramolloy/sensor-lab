@@ -27,7 +27,12 @@
 
   <main class="layout">
     <section class="stage" aria-label="Camera output">
+      <div class="mode-row" role="radiogroup" aria-label="What to show">
+        <button type="button" class="preset" role="radio" data-mode="detector" aria-checked="true">What the detector sees</button>
+        <button type="button" class="preset" role="radio" data-mode="tracker" aria-checked="false">What the tracker sees</button>
+      </div>
       <div class="viewer" id="viewer">
+        <canvas id="track" role="img" aria-label="Reference and moved views through the same camera, with the tracker's keypoints and matches" hidden></canvas>
         <canvas id="gpu" aria-label="Simulated camera output" role="img"></canvas>
         <canvas id="orig" aria-hidden="true" hidden></canvas>
         <canvas id="overlay" aria-hidden="true"></canvas>
@@ -59,7 +64,19 @@
         <p class="story" id="story" aria-live="polite"></p>
       </section>
 
-      <section class="results" aria-labelledby="results-h">
+      <section class="tracker" id="tracker-sec" aria-labelledby="tracker-h" hidden>
+        <h2 id="tracker-h">What the tracker sees</h2>
+        <p class="note">The photo and a moved copy go through the same lens, sensor and ISP. Move the copy, then change the camera and watch the matches. Green: RANSAC inliers, red: outliers. The error compares the fitted homography with the known motion over the whole image; with lens distortion a homography cannot fit exactly, so even perfect matches leave some error.</p>
+        <div id="track-controls"></div>
+        <div class="tiles" id="track-tiles" aria-live="polite"></div>
+        <div class="history track-history">
+          <figure><figcaption>Matches</figcaption><canvas id="track-matches" role="img" aria-label="Number of matches, last 40 runs"></canvas></figure>
+          <figure><figcaption>Inlier ratio</figcaption><canvas id="track-ratio" role="img" aria-label="Inlier ratio, last 40 runs"></canvas></figure>
+          <figure><figcaption>Error vs the known motion (px)</figcaption><canvas id="track-error" role="img" aria-label="Reprojection error against the known motion, last 40 runs"></canvas></figure>
+        </div>
+      </section>
+
+      <section class="results" id="results-sec" aria-labelledby="results-h">
         <h2 id="results-h">What the detector sees</h2>
         <div class="tiles" id="tiles" aria-live="polite"></div>
         <div class="history">
@@ -86,7 +103,7 @@
   </main>
 
   <footer class="foot">
-    <p>All processing runs in your browser. Detector: YOLOX-nano (Megvii, Apache-2.0) on ONNX Runtime Web. Images: COCO 2017, CC BY 2.0. <a href="./credits.html">Credits</a>.</p>
+    <p>All processing runs in your browser. Detector: YOLOX-nano (Megvii, Apache-2.0); features: XFeat (VeRLab, Apache-2.0); both on ONNX Runtime Web. Images: COCO 2017, CC BY 2.0. <a href="./credits.html">Credits</a>.</p>
   </footer>
   <script type="module" src="/src/main.ts"></script>
 </body>

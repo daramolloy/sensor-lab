@@ -12,6 +12,7 @@ import { drawHistory, drawPsf, drawSweep, drawSystemMtf, cssVar } from './ui/cha
 import { RES_FACTORS, nyquist, readoutPixelMtf, sensorSize } from './pipeline/resolution';
 import { mtf50 } from './pipeline/math';
 import { info as ortInfo } from './ort';
+import { createTracker } from './track/mode';
 import { actualFov, buildDistortMap, imagePoint, remapImage, isIdentity, lensFor, mapBox, rectifiedLens, type Intrinsics, type Undistort } from './pipeline/distortion';
 import samples from './data/samples.json';
 
@@ -398,6 +399,7 @@ function changed(stage: Stage, keepPreset = false) {
     $('story').textContent = 'Custom settings.';
   }
   pipe?.invalidate(stage);
+  tracker.invalidate(stage);
   updateExposureInfo();
   updateLensInfo();
   geomKey = '';
@@ -447,6 +449,11 @@ function queueRender() {
 function frame() {
   renderQueued = false;
   if (!pipe || !current) return;
+  if (tracker.active) {
+    // the tracker renders both views itself and runs on demand; no detector in this mode
+    tracker.update();
+    return;
+  }
   const t0 = performance.now();
   if ($<HTMLInputElement>('live').checked) { pipe.seed = (pipe.seed + 1) >>> 0; pipe.invalidate('sensor'); }
   pipe.render(params);
@@ -640,6 +647,7 @@ async function loadBitmap(bmp: ImageBitmap, sample: Sample | null) {
   history.length = 0;
   lastBoxes = [];
   geomKey = '';
+  tracker.sampleChanged();
   $('viewer').style.aspectRatio = `${w} / ${h}`;
   $('gpu').setAttribute('aria-label', `Simulated camera output: ${sample ? sample.alt : 'your image'}`);
   for (const t of document.querySelectorAll<HTMLButtonElement>('.thumb')) t.setAttribute('aria-pressed', String(t.dataset.id === sample?.id));
@@ -692,6 +700,32 @@ function buildThumbs() {
   window.addEventListener('drop', (e) => e.preventDefault());
 }
 
+// ---------- tracker mode ----------
+
+const tracker = createTracker({
+  gpu: () => gpu,
+  params,
+  pipe: () => pipe,
+  source: () => (current ? $<HTMLCanvasElement>('orig') : null),
+  sampleKey: () => `${current?.sample?.id ?? 'own'}:${current?.w}x${current?.h}`,
+  base: BASE,
+  ep: query.get('ep'),
+});
+
+function setMode(mode: 'detector' | 'tracker') {
+  const on = mode === 'tracker';
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
+  $('track').hidden = !on;
+  for (const id of ['gpu', 'overlay']) $(id).hidden = on;
+  if (on) { $('orig').hidden = true; } else { $('orig').hidden = !$<HTMLInputElement>('split').checked; }
+  $('tracker-sec').hidden = !on;
+  $('results-sec').hidden = on;
+  document.querySelector<HTMLElement>('.viewer-bar .toggles')!.hidden = on;
+  if (!on && current) $('viewer').style.aspectRatio = `${current.w} / ${current.h}`;
+  tracker.setActive(on);
+  if (!on) { pipe?.invalidate('isp'); queueRender(); }
+}
+
 // ---------- start ----------
 
 async function main() {
@@ -715,7 +749,9 @@ async function main() {
   for (const id of ['show-boxes', 'show-gt', 'show-grid']) $(id).addEventListener('change', drawOverlay);
   $('split').addEventListener('change', () => { $('orig').hidden = !$<HTMLInputElement>('split').checked; });
   $('live').addEventListener('change', () => queueRender());
-  window.addEventListener('resize', () => { drawOverlay(); updateResults(); updateOpticsViz(); });
+  window.addEventListener('resize', () => { drawOverlay(); updateResults(); updateOpticsViz(); if (tracker.active) tracker.redraw(); });
+  tracker.build();
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode as 'detector' | 'tracker'));
   const detPref = (query.get('ep') as 'webgpu' | 'wasm' | null) ?? 'auto';
   const detP = createDetector(BASE + 'models/yolox_nano.onnx', detPref).then((d) => {
     detector = d;
@@ -731,6 +767,7 @@ async function main() {
   const first = SAMPLES.find((s) => s.id === query.get('sample')) ?? SAMPLES[0];
   await loadSample(first);
   $('loading').hidden = true;
+  if (query.get('mode') === 'tracker') setMode('tracker');
   document.body.dataset.ready = '1';
 }
 
@@ -756,6 +793,8 @@ window.__lab = {
   get size() { return current ? { w: current.w, h: current.h } : null; },
   get seed() { return pipe?.seed; },
   get outSize() { return pipe ? { w: pipe.outW, h: pipe.outH } : null; },
+  tracker,
+  setMode,
   sweepResolution,
   get sweep() { return sweep; },
   geometry: { buildDistortMap, remapImage, mapped: () => mappedRefs() },

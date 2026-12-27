@@ -342,3 +342,14 @@ export function mapBox<B extends { x: number; y: number; w: number; h: number }>
   if ((cx1 - cx0) * (cy1 - cy0) < 0.5 * (x1 - x0) * (y1 - y0)) return null;
   return { ...b, x: cx0, y: cy0, w: cx1 - cx0, h: cy1 - cy0 };
 }
+
+/** Inverse of imagePoint: final image pixel -> scene (photo) pixel; null outside the lens's domain. */
+export function scenePoint(u: number, v: number, c: Intrinsics, und: Undistort, w: number, h: number, lens = lensFor(c, w, h), rl?: Lens): [number, number] | null {
+  if (isIdentity(c)) return [u, v];
+  if (und === 'off') return inversePoint(u, v, c, w, h, lens);
+  const r = rl ?? rectifiedLens(c, und, w, h, lens);
+  const x = (u - r.cx) / r.f, y = (v - r.cy) / r.f;
+  if (!inDomain(x, y, lens)) return null;
+  const fs = sceneFocal(c.sceneFov, w);
+  return [w / 2 + fs * x, h / 2 + fs * y];
+}

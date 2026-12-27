@@ -17,6 +17,15 @@
       <a href="https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0">YOLOX 0.1.1rc0 release</a>, trained on COCO.
       Licence: <a href="https://github.com/Megvii-BaseDetection/YOLOX/blob/main/LICENSE">Apache License 2.0</a>. The model file is unmodified (3.7 MB, 0.91 M parameters, 416 × 416 input).</p>
 
+    <h2>Feature matcher (tracker mode)</h2>
+    <p><strong>XFeat</strong> by G. Potje, F. Cadar, A. Araujo, R. Martins and E. R. Nascimento (<a href="https://arxiv.org/abs/2404.19174">XFeat: Accelerated Features for Lightweight Image Matching</a>, CVPR 2024),
+      the official weights (<code>weights/xfeat.pt</code>) from <a href="https://github.com/verlab/accelerated_features">verlab/accelerated_features</a> at commit e92685f.
+      Licence: <a href="https://github.com/verlab/accelerated_features/blob/main/LICENSE">Apache License 2.0</a> (<a href="./models/xfeat.LICENSE.txt">copy shipped with the model</a>).
+      Modified: the backbone, the keypoint-heatmap softmax and its 5 × 5 non-maximum suppression were exported to ONNX (2.7 MB) by <code>scripts/export_xfeat.py</code>; the fine matcher and LighterGlue are not included.
+      Keypoint selection and mutual nearest-neighbour matching follow the reference code, in this repository's TypeScript.</p>
+    <p>ORB and KLT are implemented from the papers in this repository (no OpenCV code): ORB (E. Rublee, V. Rabaud, K. Konolige, G. Bradski, ICCV 2011) with FAST corners (E. Rosten, T. Drummond, ECCV 2006) and BRIEF tests (M. Calonder et al., ECCV 2010);
+      KLT from B. D. Lucas and T. Kanade (1981), J. Shi and C. Tomasi (CVPR 1994) and J.-Y. Bouguet's pyramidal formulation (2000); RANSAC (M. A. Fischler, R. C. Bolles, 1981).</p>
+
     <h2>Runtime and libraries</h2>
     <ul>
       <li><a href="https://onnxruntime.ai/">ONNX Runtime Web</a> (Microsoft), MIT licence.</li>
@@ -28,6 +37,7 @@
     <ul>
       <li>Unprocessing: T. Brooks, B. Mildenhall, T. Xue, J. Chen, D. Sharlet, J. T. Barron, <a href="https://arxiv.org/abs/1811.11127">Unprocessing Images for Learned Raw Denoising</a>, CVPR 2019.</li>
       <li>Demosaicking: H. S. Malvar, L. He, R. Cutler, High-quality linear interpolation for demosaicing of Bayer-patterned color images, ICASSP 2004.</li>
+      <li>Lens distortion: D. C. Brown, Decentering distortion of lenses, Photogrammetric Engineering 1966 (radial and tangential model); J. Kannala, S. S. Brandt, A generic camera model and calibration method for conventional, wide-angle, and fish-eye lenses, IEEE TPAMI 2006 (equidistant fisheye).</li>
       <li>Implementation in this repository: original code, MIT licence.</li>
     </ul>
 

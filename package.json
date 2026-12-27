@@ -7,7 +7,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4322 --strictPort",
     "test:unit": "vitest run",
@@ -19,6 +18,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@webgpu/types": "^0.1.74",
+    "jpeg-js": "^0.4.4",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
