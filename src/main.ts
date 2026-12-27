@@ -8,7 +8,9 @@ import { makePsf } from './pipeline/math';
 import { type SystemMtf, blurCirclePx, fieldOfViewDeg, systemMtf } from './pipeline/camera';
 import { createDetector, type Detector } from './detect/yolox';
 import { type Box, match, meanScore } from './detect/metrics';
-import { drawHistory, drawPsf, drawSystemMtf, cssVar } from './ui/charts';
+import { drawHistory, drawPsf, drawSweep, drawSystemMtf, cssVar } from './ui/charts';
+import { RES_FACTORS, nyquist, readoutPixelMtf, sensorSize } from './pipeline/resolution';
+import { mtf50 } from './pipeline/math';
 import { info as ortInfo } from './ort';
 import { actualFov, buildDistortMap, imagePoint, remapImage, isIdentity, lensFor, mapBox, rectifiedLens, type Intrinsics, type Undistort } from './pipeline/distortion';
 import samples from './data/samples.json';
@@ -102,6 +104,8 @@ const SECTIONS: Section[] = [
       { kind: 'range', path: 'bits', label: 'Bit depth', min: 6, max: 14, step: 1, unit: ' bit' },
       { kind: 'check', path: 'shot', label: 'Shot noise (photon statistics)' },
       { kind: 'check', path: 'read', label: 'Read noise (electronics)' },
+      { kind: 'select', path: 'res', label: 'Resolution (same sensor, bigger pixels)', options: [['1', 'Full: 1× pixels'], ['2', '1/2 per axis, pitch ×2'], ['4', '1/4 per axis, pitch ×4'], ['8', '1/8 per axis, pitch ×8']] },
+      { kind: 'select', path: 'readout', label: 'Readout at lower resolution', options: [['binned', 'Binned (k×k mean)'], ['skipped', 'Skipped (every k-th pixel)']] },
     ],
   },
   {
@@ -185,7 +189,7 @@ function buildPanel() {
       } else {
         row.innerHTML = `<label for="${id}">${ctl.label}</label><select id="${id}">${ctl.options.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`;
         const el = row.querySelector('select')!;
-        el.addEventListener('change', () => { setVal(sec, ctl.path, el.value); changed(sec.stage); });
+        el.addEventListener('change', () => { setVal(sec, ctl.path, typeof getVal(sec, ctl.path) === 'number' ? Number(el.value) : el.value); changed(sec.stage); });
         inputs.push({ sec, ctl, el });
       }
       body.append(row);
@@ -196,6 +200,18 @@ function buildPanel() {
       info.id = sec.extra === 'geometry' ? 'lens-info' : 'rect-info';
       info.setAttribute('aria-live', 'polite');
       body.append(info);
+    }
+    if (sec.id === 'sensor') {
+      const res = document.createElement('div');
+      res.className = 'res-viz';
+      res.innerHTML = `<p class="exp-info mono" id="res-info" aria-live="polite"></p>
+        <div class="res-charts">
+          <figure><figcaption>Detections vs resolution</figcaption><canvas id="res-count" role="img" aria-label="Number of detections at each readout resolution, binned and skipped"></canvas></figure>
+          <figure><figcaption>Mean confidence vs resolution (gap: no detections)</figcaption><canvas id="res-conf" role="img" aria-label="Mean detection confidence at each readout resolution, binned and skipped"></canvas></figure>
+        </div>
+        <button type="button" class="reset" id="res-sweep">Run the resolution sweep (8 detector runs)</button>`;
+      body.append(res);
+      res.querySelector('#res-sweep')!.addEventListener('click', () => { sweepResolution(); });
     }
     if (sec.id === 'sensor') {
       const info = document.createElement('p');
@@ -266,6 +282,66 @@ function updateLensInfo() {
   }
 }
 
+const RES_LABELS = ['1×', '½', '¼', '⅛'];
+let sweep: { binned: { count: number; conf: number }[]; skipped: { count: number; conf: number }[] } | null = null;
+let sweeping = false;
+
+function updateResInfo() {
+  const el = document.getElementById('res-info');
+  if (!el) return;
+  const k = params.sensor.res, w = current?.w ?? 640, h = current?.h ?? 480;
+  const [sw, sh] = sensorSize(w, h, k);
+  el.textContent = `${sw}×${sh} px at ${(params.optics.pixelUm * k).toFixed(1)} µm · Nyquist ${nyquist(k).toFixed(3)} cy/px of the full sensor`
+    + (k > 1 ? (params.sensor.readout === 'binned' ? ' · binned: k² the light per pixel, finer detail averaged away' : ' · skipped: detail above Nyquist aliases') : '');
+  $('viewer').classList.toggle('pixelated', k > 1);
+  drawSweepCharts();
+}
+
+function drawSweepCharts() {
+  const a = document.getElementById('res-count') as HTMLCanvasElement | null, b = document.getElementById('res-conf') as HTMLCanvasElement | null;
+  if (!a || !b) return;
+  const cur = RES_FACTORS.indexOf(params.sensor.res as 1);
+  // mean confidence is undefined without detections: leave a gap rather than plot 0
+  const get = (r: 'binned' | 'skipped', f: 'count' | 'conf') => RES_LABELS.map((_, i) => {
+    const x = sweep?.[r][i];
+    return !x || (f === 'conf' && x.count === 0) ? null : x[f];
+  });
+  const maxCount = Math.max(4, ...(sweep ? [...sweep.binned, ...sweep.skipped].map((x) => x.count) : [0]));
+  drawSweep(a, RES_LABELS, [{ label: 'binned', values: get('binned', 'count'), dash: [] }, { label: 'skipped', values: get('skipped', 'count'), dash: [5, 4] }], maxCount, (v) => v.toFixed(0), cur);
+  drawSweep(b, RES_LABELS, [{ label: 'binned', values: get('binned', 'conf'), dash: [] }, { label: 'skipped', values: get('skipped', 'conf'), dash: [5, 4] }], 1, (v) => v.toFixed(1), cur);
+}
+
+/** Run the detector at every readout resolution, binned and skipped, with all other settings as they are. */
+async function sweepResolution() {
+  if (!pipe || !detector || !current || sweeping) return;
+  sweeping = true;
+  const btn = $<HTMLButtonElement>('res-sweep');
+  btn.disabled = true;
+  while (detecting) await new Promise((r) => setTimeout(r, 20));
+  detecting = true; // hold the live detector loop
+  const keep = { res: params.sensor.res, readout: params.sensor.readout };
+  const res: NonNullable<typeof sweep> = { binned: [], skipped: [] };
+  try {
+    for (const readout of ['binned', 'skipped'] as const) {
+      for (const k of RES_FACTORS) {
+        params.sensor.res = k; params.sensor.readout = readout;
+        pipe.invalidate('scene');
+        pipe.render(params);
+        const boxes = await detectOutput();
+        res[readout].push({ count: boxes.length, conf: meanScore(boxes) });
+      }
+    }
+    sweep = res;
+  } finally {
+    Object.assign(params.sensor, keep);
+    detecting = false;
+    sweeping = false;
+    btn.disabled = false;
+    pipe.invalidate('scene');
+    changed('sensor', true);
+  }
+}
+
 function fmtMs(v: number) { return v >= 10 ? `${v.toFixed(0)} ms` : v >= 1 ? `${v.toFixed(1)} ms` : `${v.toFixed(2)} ms`; }
 
 /** Effective exposure readout; with auto exposure on, the time and gain sliders show what AE chose. */
@@ -324,7 +400,8 @@ function changed(stage: Stage, keepPreset = false) {
   updateExposureInfo();
   updateLensInfo();
   geomKey = '';
-  if (stage === 'scene') updateOpticsViz();
+  if (stage === 'scene' || stage === 'sensor') updateOpticsViz();
+  updateResInfo();
   queueRender();
 }
 
@@ -339,9 +416,17 @@ function updateOpticsViz() {
     if (!psfCanvas || !mtfCanvas) return;
     drawPsf(psfCanvas, psf);
     const fp = { field: o.field, corner: o.corner, astig: o.astig };
-    const centre = systemMtf(o, cam, fp, 'centre', o.diffraction), corner = systemMtf(o, cam, fp, 'corner', o.diffraction);
+    const k = params.sensor.res, ro = params.sensor.readout;
+    // the readout's pixel aperture: binned pixels are k times wider; skipped keep the small aperture
+    const withReadout = (m: SystemMtf): SystemMtf => {
+      const pixel = Float64Array.from(m.freq, (f) => readoutPixelMtf(f, k, ro, o.fill));
+      const system = Float64Array.from(m.lens, (v, i) => v * m.diffraction[i] * pixel[i]);
+      const m50 = mtf50(m.freq, system);
+      return { ...m, pixel, system, mtf50: m50, mtf50Lpmm: m50 / (o.pixelUm * 1e-3) };
+    };
+    const centre = withReadout(systemMtf(o, cam, fp, 'centre', o.diffraction)), corner = withReadout(systemMtf(o, cam, fp, 'corner', o.diffraction));
     const where = (document.querySelector('input[name="mtf-where"]:checked') as HTMLInputElement | null)?.value ?? 'centre';
-    drawSystemMtf(mtfCanvas, where === 'corner' ? corner : centre, o.pixelUm);
+    drawSystemMtf(mtfCanvas, where === 'corner' ? corner : centre, o.pixelUm, nyquist(k));
     const f50 = (m: SystemMtf) => (m.mtf50 >= 0.5 ? '≥ 0.50' : m.mtf50.toFixed(3));
     $('mtf50').textContent = `MTF50 ${f50(where === 'corner' ? corner : centre)} cy/px`;
     const w = current?.w ?? 640;
@@ -380,19 +465,26 @@ const detCtx = detCanvas.getContext('2d', { willReadFrequently: true })!;
  * The detector reads the pipeline output texture back from the GPU rather than
  * the visible canvas: canvas readback is not reliable for WebGPU canvases.
  */
+/** Read the pipeline output into the detector canvas (at the readout size) and run the detector; boxes in photo pixels. */
+async function detectOutputTimed() {
+  const p = pipe!, cur = current!;
+  const f = await p.readOutput();
+  const img = new ImageData(p.outW, p.outH);
+  for (let i = 0; i < f.length; i++) img.data[i] = (i & 3) === 3 ? 255 : Math.round(f[i] * 255);
+  detCanvas.width = p.outW; detCanvas.height = p.outH;
+  detCtx.putImageData(img, 0, 0);
+  // the detector scales the canvas to its input; boxes come back in photo coordinates (w x h)
+  return detector!.detect(detCanvas, cur.w, cur.h);
+}
+async function detectOutput() { return (await detectOutputTimed()).boxes; }
+
 async function runDetect() {
   if (!detector || !current || !pipe || detecting || !detectQueued) return;
   detectQueued = false;
   detecting = true;
   try {
-    const cur = current, p = pipe;
-    const f = await p.readOutput();
-    if (cur !== current) return;
-    const img = new ImageData(p.w, p.h);
-    for (let i = 0; i < f.length; i++) img.data[i] = (i & 3) === 3 ? 255 : Math.round(f[i] * 255);
-    detCanvas.width = p.w; detCanvas.height = p.h;
-    detCtx.putImageData(img, 0, 0);
-    const { boxes, ms } = await detector.detect(detCanvas, cur.w, cur.h);
+    const cur = current;
+    const { boxes, ms } = await detectOutputTimed();
     if (cur !== current) return;
     detMs = ms;
     lastBoxes = boxes;
@@ -662,6 +754,9 @@ window.__lab = {
   get ort() { return { ...ortInfo }; },
   get size() { return current ? { w: current.w, h: current.h } : null; },
   get seed() { return pipe?.seed; },
+  get outSize() { return pipe ? { w: pipe.outW, h: pipe.outH } : null; },
+  sweepResolution,
+  get sweep() { return sweep; },
   geometry: { buildDistortMap, remapImage, mapped: () => mappedRefs() },
   /** Median timings: full pipeline (from scene), ISP only, and the detector. */
   async bench(n = 10) {

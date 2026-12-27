@@ -4,7 +4,7 @@
 // integer pixel p. Inputs: textures T0..T2 (rgba32f, unfiltered) and 8 vec4 uniforms U.
 
 export const PASS_NAMES = [
-  'unprocess', 'rain', 'dropfield', 'droprefract', 'dropblur', 'dropcomp', 'lateral', 'remap', 'psf', 'field', 'sensor', 'demosaic', 'color', 'denoise', 'tone', 'sharpen', 'present',
+  'unprocess', 'rain', 'dropfield', 'droprefract', 'dropblur', 'dropcomp', 'lateral', 'remap', 'resample', 'psf', 'field', 'sensor', 'demosaic', 'color', 'denoise', 'tone', 'sharpen', 'present',
 ] as const;
 export type PassName = (typeof PASS_NAMES)[number];
 
@@ -122,6 +122,22 @@ vec4 run(ivec2 p) {
   vec4 m = L1(p);
   if (m.b <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
   return vec4(B0(m.xy).rgb * m.b, 1.0);
+}`,
+  resample: `
+// Sensor readout at 1/k resolution (src/pipeline/resolution.ts): U[0].x = k, U[0].y = 1 to skip
+// (keep pixel k p + k/2), 0 to bin (mean of the k x k block).
+vec4 run(ivec2 p) {
+  int k = int(U[0].x);
+  if (U[0].y > 0.5) return vec4(L0(p * k + k / 2).rgb, 1.0);
+  vec3 a = vec3(0.0);
+  for (int j = 0; j < 8; j++) {
+    if (j >= k) break;
+    for (int i = 0; i < 8; i++) {
+      if (i >= k) break;
+      a += L0(p * k + ivec2(i, j)).rgb;
+    }
+  }
+  return vec4(a / float(k * k), 1.0);
 }`,
   psf: `
 vec4 run(ivec2 p) {
@@ -382,7 +398,8 @@ vec4 run(ivec2 p) {
 vec4 run(ivec2 p) {
   vec2 s = S0();
   ivec2 q = U[0].x > 0.5 ? ivec2(p.x, int(s.y) - 1 - p.y) : p;
-  vec3 c = (float(q.x) + 0.5) < U[0].y * s.x ? L1(q).rgb : L0(q).rgb;
+  vec2 s1 = vec2(textureSize(T1, 0));
+  vec3 c = (float(q.x) + 0.5) < U[0].y * s.x ? L1(ivec2((vec2(q) + 0.5) * s1 / s)).rgb : L0(q).rgb;
   if (abs(float(q.x) + 0.5 - U[0].y * s.x) < 1.0) c = vec3(1.0);
   return vec4(clamp(c, 0.0, 1.0), 1.0);
 }`,
@@ -492,6 +509,16 @@ fn run(p: vec2i) -> vec4f {
   let m = L1(p);
   if (m.b <= 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   return vec4f(B0(m.xy).rgb * m.b, 1.0);
+}`,
+  resample: `
+fn run(p: vec2i) -> vec4f {
+  let k = i32(U[0].x);
+  if (U[0].y > 0.5) { return vec4f(L0(p * k + vec2i(k / 2)).rgb, 1.0); }
+  var a = vec3f(0.0);
+  for (var j = 0; j < k; j++) {
+    for (var i = 0; i < k; i++) { a += L0(p * k + vec2i(i, j)).rgb; }
+  }
+  return vec4f(a / f32(k * k), 1.0);
 }`,
   psf: `
 fn run(p: vec2i) -> vec4f {
@@ -743,7 +770,8 @@ fn run(p: vec2i) -> vec4f {
 fn run(p: vec2i) -> vec4f {
   let s = S0();
   let q = select(p, vec2i(p.x, i32(s.y) - 1 - p.y), U[0].x > 0.5);
-  var c = select(L0(q).rgb, L1(q).rgb, (f32(q.x) + 0.5) < U[0].y * s.x);
+  let s1 = vec2f(textureDimensions(T1));
+  var c = select(L0(q).rgb, L1(vec2i((vec2f(q) + 0.5) * s1 / s)).rgb, (f32(q.x) + 0.5) < U[0].y * s.x);
   if (abs(f32(q.x) + 0.5 - U[0].y * s.x) < 1.0) { c = vec3f(1.0); }
   return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0);
 }`,

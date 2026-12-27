@@ -6,6 +6,7 @@ import {
   mulberry32, type Psf,
 } from './math';
 import { type Params, cameraOf, digitalGain, sensorModel, wbGains } from './params';
+import { readoutSensor, sensorSize } from './resolution';
 import { buildDistortMap, buildRectifyMap, isIdentity } from './distortion';
 import { type Camera, N_WATER, blurCirclePx, mpLambda, rainLayers, rainVeil } from './camera';
 
@@ -17,7 +18,13 @@ export class Pipeline {
   readonly w: number;
   readonly h: number;
   private src: Tex;
-  private a: Tex; private b: Tex; private sceneOut: Tex; private raw: Tex; private out: Tex;
+  private a: Tex; private b: Tex;
+  // sensor-resolution textures (1/k of the pixels per axis): optical image sampled by the sensor, raw, ISP
+  private sceneOut!: Tex; private raw!: Tex; private out!: Tex; private sa!: Tex; private sb!: Tex;
+  private sk = 0;
+  private resKey = '';
+  /** Size of the sensor readout and the output image. */
+  outW = 0; outH = 0;
   private psfTex: Tex | null = null;
   private dropTex: Tex | null = null;
   private dropField: Tex | null = null;
@@ -43,11 +50,22 @@ export class Pipeline {
     for (let i = 0; i < f.length; i++) f[i] = image.data[i] / 255;
     this.src = gpu.texture(this.w, this.h, f);
     const t = () => gpu.texture(this.w, this.h);
-    this.a = t(); this.b = t(); this.sceneOut = t(); this.raw = t(); this.out = t();
+    this.a = t(); this.b = t();
+    this.sensorTextures(1);
+  }
+
+  private sensorTextures(k: number): void {
+    if (k === this.sk) return;
+    if (this.sk) for (const t of [this.sceneOut, this.raw, this.out, this.sa, this.sb]) this.gpu.destroy(t);
+    if (this.rectTex) { this.gpu.destroy(this.rectTex); this.rectTex = null; this.rectKey = ''; }
+    const [w, h] = sensorSize(this.w, this.h, k);
+    const t = () => this.gpu.texture(w, h);
+    this.sceneOut = t(); this.raw = t(); this.out = t(); this.sa = t(); this.sb = t();
+    this.sk = k; this.outW = w; this.outH = h;
   }
 
   dispose(): void {
-    for (const t of [this.src, this.a, this.b, this.sceneOut, this.raw, this.out, this.psfTex, this.dropTex, this.dropField, this.dropPre, this.dropLow, this.distTex, this.rectTex]) if (t) this.gpu.destroy(t);
+    for (const t of [this.src, this.a, this.b, this.sceneOut, this.raw, this.out, this.sa, this.sb, this.psfTex, this.dropTex, this.dropField, this.dropPre, this.dropLow, this.distTex, this.rectTex]) if (t) this.gpu.destroy(t);
   }
 
   invalidate(stage: Stage): void {
@@ -69,6 +87,10 @@ export class Pipeline {
   render(p: Params): void {
     // rain streak length depends on the exposure time, which is a sensor setting
     if (p.weather.rain > 0 && sensorModel(p.sensor).exposureMs !== this.sceneExposure) this.invalidate('scene');
+    // the readout resolution resamples the optical image
+    const rk = `${p.sensor.res}/${p.sensor.readout}`;
+    if (rk !== this.resKey) { this.invalidate('scene'); this.resKey = rk; }
+    this.sensorTextures(p.sensor.res);
     if (this.dirty === 'scene') this.renderScene(p);
     if (this.dirty === 'scene' || this.dirty === 'sensor') this.renderSensor(p);
     if (this.dirty !== null) this.renderIsp(p);
@@ -155,8 +177,11 @@ export class Pipeline {
       ), nxt);
       swap();
     }
-    // keep the scene result in its own texture so sensor/ISP changes do not redo optics
-    this.pass('color', [cur], this.U([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [1, 1, 1, 1]), this.sceneOut);
+    // keep the scene result in its own texture so sensor/ISP changes do not redo optics;
+    // at a lower resolution the sensor samples it with bigger (binned) or sparser (skipped) pixels
+    const k = p.sensor.res;
+    if (k > 1) this.pass('resample', [cur], this.U([k, p.sensor.readout === 'skipped' ? 1 : 0, 0, 0]), this.sceneOut);
+    else this.pass('color', [cur], this.U([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [1, 1, 1, 1]), this.sceneOut);
   }
 
   /**
@@ -210,7 +235,7 @@ export class Pipeline {
 
   private renderSensor(p: Params): void {
     // photons: scene light x exposure time; gain only scales electrons to DN (see math.ts sensorPixel)
-    const m = sensorModel(p.sensor);
+    const m = readoutSensor(sensorModel(p.sensor), p.sensor.res, p.sensor.readout);
     const levels = Math.pow(2, m.bits) - 1;
     const eScale = m.light * (m.exposureMs / T_REF_MS) * SIGNAL_REF;
     this.pass('sensor', [this.sceneOut], this.U(
@@ -228,8 +253,8 @@ export class Pipeline {
     // black level and white balance are applied to the raw mosaic, then demosaic;
     // samples are clipped to the white point min(wb) so blown highlights stay neutral
     const white = Math.min(wb[0], wb[1], wb[2]);
-    this.pass('demosaic', [this.raw], this.U([mode, i.black ? 1 : 0, black, 0], [wb[0], wb[1], wb[2], white]), this.a);
-    let cur = this.a, nxt = this.b;
+    this.pass('demosaic', [this.raw], this.U([mode, i.black ? 1 : 0, black, 0], [wb[0], wb[1], wb[2], white]), this.sa);
+    let cur = this.sa, nxt = this.sb;
     const swap = () => { const t = cur; cur = nxt; nxt = t; };
     const dg = digitalGain(p);
     const m: Mat3 = i.ccm ? ccmWithStrength(CAM_TO_SRGB, i.ccmStrength) : IDENTITY3;
@@ -253,8 +278,8 @@ export class Pipeline {
       // undistortion: resample the processed image onto a pinhole camera (crop: no black border; full: all pixels)
       const key = JSON.stringify([i.undistort, o.model, o.fov, o.sceneFov, o.fit, o.ppx, o.ppy, o.k1, o.k2, o.k3, o.p1, o.p2]);
       if (key !== this.rectKey || !this.rectTex) {
-        const map = buildRectifyMap(o, i.undistort as 'crop' | 'full', this.w, this.h);
-        if (!this.rectTex) this.rectTex = this.gpu.texture(this.w, this.h, map); else this.gpu.write(this.rectTex, map);
+        const map = buildRectifyMap(o, i.undistort as 'crop' | 'full', this.outW, this.outH);
+        if (!this.rectTex) this.rectTex = this.gpu.texture(this.outW, this.outH, map); else this.gpu.write(this.rectTex, map);
         this.rectKey = key;
       }
       this.pass('remap', [last, this.rectTex], this.U([0, 0, 0, 0]), this.out);

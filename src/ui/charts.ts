@@ -134,7 +134,7 @@ export function drawHistory(canvas: HTMLCanvasElement, pts: number[], ref: numbe
  * curves, their product bold, for the centre or the corner of the field. The
  * bottom axis is cycles/px; the top axis the same frequencies in lp/mm.
  */
-export function drawSystemMtf(canvas: HTMLCanvasElement, m: SystemMtf, pixelUm: number): void {
+export function drawSystemMtf(canvas: HTMLCanvasElement, m: SystemMtf, pixelUm: number, nyquist = 0.5): void {
   const { ctx, w, h } = setup(canvas);
   const pad = { l: 40, r: 12, t: 22, b: 22 };
   const xt: [number, string][] = [[0.25, '.25'], [0.5, '.5']];
@@ -158,6 +158,16 @@ export function drawSystemMtf(canvas: HTMLCanvasElement, m: SystemMtf, pixelUm: 
     ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
   };
   const ink = cssVar('--fg'), acc = cssVar('--series-1');
+  if (nyquist < 0.5) {
+    // above the readout's Nyquist frequency detail cannot be represented: it is lost (binned) or aliases (skipped)
+    ctx.fillStyle = cssVar('--grid'); ctx.globalAlpha = 0.8;
+    ctx.fillRect(X(nyquist), Y(1), X(0.5) - X(nyquist), Y(0) - Y(1));
+    ctx.globalAlpha = 1;
+  }
+  ctx.strokeStyle = cssVar('--series-2'); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(X(nyquist) - 0.5, Y(0)); ctx.lineTo(X(nyquist) - 0.5, Y(1)); ctx.stroke();
+  ctx.fillStyle = cssVar('--series-2'); ctx.textAlign = nyquist < 0.4 ? 'left' : 'right'; ctx.textBaseline = 'top';
+  ctx.fillText('Nyquist', X(nyquist) + (nyquist < 0.4 ? 3 : -3), Y(1) + 2);
   line(m.lens, ink, 1.2, 0.45);
   line(m.diffraction, ink, 1.2, 0.45, [4, 3]);
   line(m.pixel, ink, 1.2, 0.45, [1, 3]);
@@ -168,4 +178,44 @@ export function drawSystemMtf(canvas: HTMLCanvasElement, m: SystemMtf, pixelUm: 
   ctx.setLineDash([]);
   ctx.fillStyle = acc;
   ctx.beginPath(); ctx.arc(x50, Y(0.5), 4, 0, Math.PI * 2); ctx.fill();
+}
+
+export interface SweepSeries { label: string; values: (number | null)[]; dash: number[] }
+
+/**
+ * Small line chart over the four readout resolutions (1, 1/2, 1/4, 1/8): one line per readout,
+ * direct labels at the right end. ymax sets the top of the axis.
+ */
+export function drawSweep(canvas: HTMLCanvasElement, xLabels: string[], series: SweepSeries[], ymax: number, fmtY: (v: number) => string, current = -1): void {
+  const { ctx, w, h } = setup(canvas);
+  const pad = { l: 34, r: 64, t: 10, b: 22 };
+  const n = xLabels.length;
+  const top = ymax > 0 ? ymax : 1;
+  const yt: [number, string][] = [[0, fmtY(0)], [0.5, fmtY(top / 2)], [1, fmtY(top)]];
+  const { X, Y } = axes(ctx, w, h, pad, xLabels.map((l, i) => [i, l] as [number, string]), yt, n - 1);
+  if (current >= 0) {
+    ctx.strokeStyle = cssVar('--line'); ctx.lineWidth = 6; ctx.globalAlpha = 0.5;
+    ctx.beginPath(); ctx.moveTo(X(current), Y(0)); ctx.lineTo(X(current), Y(1)); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  const col = cssVar('--series-1'), ink = cssVar('--fg');
+  ctx.font = '11px "JetBrains Mono", monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const ends: { y: number; label: string }[] = [];
+  for (const s of series) {
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2; ctx.setLineDash(s.dash); ctx.lineJoin = 'round';
+    ctx.beginPath();
+    let pen = false, last: number | null = null;
+    s.values.forEach((v, i) => {
+      if (v === null) { pen = false; return; }
+      const x = X(i), y = Y(Math.min(v / top, 1));
+      if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      pen = true; last = y;
+    });
+    ctx.stroke(); ctx.setLineDash([]);
+    s.values.forEach((v, i) => { if (v !== null) { ctx.beginPath(); ctx.arc(X(i), Y(Math.min(v / top, 1)), 3, 0, Math.PI * 2); ctx.fill(); } });
+    if (last !== null) ends.push({ y: last, label: s.label });
+  }
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 13) ends[i].y = ends[i - 1].y + 13;
+  ctx.fillStyle = ink;
+  for (const e of ends) ctx.fillText(e.label, w - pad.r + 6, e.y);
 }

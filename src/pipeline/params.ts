@@ -1,5 +1,6 @@
 // All user-facing parameters, their defaults, and the story presets.
 import { type Camera, DEFAULT_CAMERA } from './camera';
+import type { Readout } from './resolution';
 import { DEFAULT_INTRINSICS, type Intrinsics, type Undistort } from './distortion';
 import {
   AS_SHOT_WB, T_REF_MS, type SensorParams, type Vec3, autoExposure, electrons, exposureEv, inputReadNoise,
@@ -45,6 +46,8 @@ export interface Params {
     bits: number;
     shot: boolean;
     read: boolean;
+    res: number; // resolution factor k: 1/k of the pixels per axis, pitch x k (1, 2, 4, 8)
+    readout: Readout; // binned (k x k mean) or skipped (every k-th pixel)
   };
   isp: {
     black: boolean;
@@ -85,7 +88,7 @@ export const DEFAULTS: Params = {
     ...cameraOptics(DEFAULT_CAMERA), diffraction: true, field: false, corner: 1.5, astig: 1, vignette: false,
     ...DEFAULT_INTRINSICS,
   },
-  sensor: { light: 0, exposureMs: T_REF_MS, gain: 1, ae: false, fullWell: 12000, readNoise: 2.5, blackLevel: 64, bits: 12, shot: true, read: true },
+  sensor: { light: 0, exposureMs: T_REF_MS, gain: 1, ae: false, fullWell: 12000, readNoise: 2.5, blackLevel: 64, bits: 12, shot: true, read: true, res: 1, readout: 'binned' },
   isp: {
     black: true, demosaic: 'mhc', wb: true, wbShift: 0, gainEv: 0, ccm: true, ccmStrength: 1,
     denoise: false, denoiseStrength: 0.6, denoiseRange: 0.06, sharpen: true, sharpenAmount: 0.4, sharpenRadius: 1,
