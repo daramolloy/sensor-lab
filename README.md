@@ -17,7 +17,7 @@ npm run screens    # regenerate docs/screens (needs the preview running)
 
 Deployment (Cloudflare Workers static assets, `wrangler.jsonc`, cross-origin isolation headers, 25 MiB file limit): see [DEPLOY.md](DEPLOY.md).
 
-URL parameters: `?preset=night`, `?sample=000000538364`, `?gpu=webgl2|webgpu`, `?ep=wasm|webgpu` (detector backend), `?mode=tracker`.
+URL parameters: `?preset=night`, `?sample=00010bf498b64bab`, `?gpu=webgl2|webgpu`, `?ep=wasm|webgpu` (detector backend), `?mode=tracker`.
 
 ## Pipeline
 
@@ -34,4 +34,4 @@ The detector (`src/detect/`) reads the output texture back from the GPU, letterb
 - Code: MIT (LICENSE).
 - Model: `public/models/yolox_nano.onnx`, the official YOLOX 0.1.1rc0 export, Megvii, Apache-2.0.
 - Model: `public/models/xfeat.onnx`, XFeat (Potje et al., CVPR 2024, verlab/accelerated_features commit e92685f), Apache-2.0 (`public/models/xfeat.LICENSE.txt`), exported by `scripts/export_xfeat.py`.
-- Images: eight COCO 2017 val images with licence CC BY 2.0 (COCO licence id 4); boxes from the COCO annotations (CC BY 4.0). `scripts/pick_samples.py` and `scripts/fetch_samples.py` reproduce the selection. See `credits.html`.
+- Images: ten road scenes from Open Images V4 (Flickr photos under CC BY 2.0, photographer named per image on the credits page), with the Open Images ground-truth boxes (CC BY 4.0) mapped to the detector's COCO classes. `scripts/fetch_samples.py` reproduces them from the Open Images CSVs. COCO photos are not used because COCO does not record the photographer.

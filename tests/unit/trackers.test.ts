@@ -13,7 +13,7 @@ import { mulberry32 } from '../../src/pipeline/math';
 
 const root = join(import.meta.dirname, '../..');
 
-function sample(id = '000000206487'): Gray {
+function sample(id = 'b2e0d37fac6ecbc4'): Gray {
   const j = jpeg.decode(readFileSync(join(root, `public/samples/${id}.jpg`)), { useTArray: true });
   return grayFromRgba(j.data, j.width, j.height, 255);
 }

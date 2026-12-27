@@ -1,1036 +1,1237 @@
 [
  {
-  "id": "000000206487",
-  "title": "Trolleybus and traffic",
-  "alt": "A bus, a motorbike and cars in a city street.",
-  "file": "samples/000000206487.jpg",
+  "id": "6506a82c7ae63fde",
+  "scene": "road",
+  "title": "Signal junction",
+  "alt": "Waiting at a junction with traffic lights, a pickup ahead and a roadworks sign.",
+  "file": "samples/6506a82c7ae63fde.jpg",
   "width": 640,
   "height": 480,
   "gt": [
    {
     "cls": "car",
     "box": [
-     0.0,
-     209.6,
-     239.7,
-     269.9
+     284.4,
+     239.6,
+     133.6,
+     139.6
     ]
    },
    {
-    "cls": "motorcycle",
+    "cls": "traffic light",
     "box": [
-     483.8,
-     281.3,
-     73.1,
-     129.4
+     24.0,
+     189.6,
+     8.8,
+     14.0
     ]
    },
    {
-    "cls": "bus",
+    "cls": "traffic light",
     "box": [
-     1.1,
-     143.2,
-     451.9,
-     177.3
+     161.2,
+     124.0,
+     11.6,
+     28.0
     ]
    },
    {
-    "cls": "person",
+    "cls": "traffic light",
     "box": [
-     475.7,
-     197.5,
-     86.3,
-     178.0
+     183.2,
+     181.2,
+     13.2,
+     28.4
+    ]
+   },
+   {
+    "cls": "traffic light",
+    "box": [
+     478.4,
+     207.6,
+     7.6,
+     15.2
+    ]
+   },
+   {
+    "cls": "traffic light",
+    "box": [
+     596.8,
+     181.2,
+     5.6,
+     25.6
+    ]
+   },
+   {
+    "cls": "traffic light",
+    "box": [
+     604.0,
+     181.2,
+     11.6,
+     27.2
     ]
    },
    {
     "cls": "car",
     "box": [
-     408.3,
-     280.2,
-     56.4,
-     40.0
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     524.6,
-     203.9,
-     49.9,
-     165.9
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     317.4,
-     310.6,
-     27.0,
+     45.2,
+     248.0,
+     15.6,
      10.8
     ]
    },
    {
-    "cls": "truck",
+    "cls": "car",
     "box": [
-     550.8,
-     170.9,
-     89.2,
-     309.1
+     324.8,
+     259.6,
+     43.6,
+     13.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     414.0,
+     240.4,
+     13.2,
+     6.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     544.0,
+     227.2,
+     47.6,
+     13.2
     ]
    }
   ],
   "credit": {
-   "source": "COCO 2017 val (Lin et al. 2014), originally from Flickr",
-   "cocoUrl": "http://images.cocodataset.org/val2017/000000206487.jpg",
-   "flickrPhotoId": "7686978996",
-   "flickrUrl": "https://www.flickr.com/photo.gne?id=7686978996",
+   "author": "Eric Fischer",
+   "authorUrl": "https://www.flickr.com/people/walkingsf/",
+   "photoTitle": "Waiting for the light at 12th Street intersection",
+   "sourceUrl": "https://www.flickr.com/photos/walkingsf/6962902855",
    "licence": "CC BY 2.0",
    "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
-   "dateCaptured": "2013-11-16 01:34:49"
+   "dataset": "Open Images V4 train 6506a82c7ae63fde"
   }
  },
  {
-  "id": "000000274272",
-  "title": "Bus at the bridge",
-  "alt": "A bus and cars at a gantry with speed signs.",
-  "file": "samples/000000274272.jpg",
+  "id": "b2e0d37fac6ecbc4",
+  "scene": "road",
+  "title": "City crossing",
+  "alt": "Cars and pedestrians at a zebra crossing in a city centre.",
+  "file": "samples/b2e0d37fac6ecbc4.jpg",
   "width": 640,
   "height": 480,
   "gt": [
    {
     "cls": "car",
     "box": [
-     24.8,
-     383.2,
-     189.9,
-     92.9
+     0.0,
+     123.0,
+     175.0,
+     101.0
     ]
    },
    {
     "cls": "car",
     "box": [
      0.0,
-     392.6,
-     83.0,
-     87.4
+     207.0,
+     251.0,
+     273.0
     ]
    },
    {
-    "cls": "bus",
+    "cls": "car",
     "box": [
-     182.3,
-     199.6,
-     457.7,
-     280.4
+     54.0,
+     145.0,
+     476.0,
+     152.0
     ]
    },
    {
-    "cls": "person",
+    "cls": "car",
     "box": [
-     251.4,
-     349.7,
-     87.8,
-     57.7
-    ]
-   },
-   {
-    "cls": "traffic light",
-    "box": [
-     211.4,
-     190.0,
-     42.2,
-     46.7
-    ]
-   },
-   {
-    "cls": "traffic light",
-    "box": [
-     566.6,
-     192.3,
-     38.5,
-     27.6
+     373.0,
+     133.0,
+     129.0,
+     47.0
     ]
    },
    {
     "cls": "person",
     "box": [
-     151.6,
-     421.6,
-     22.4,
-     15.4
+     185.0,
+     120.0,
+     13.0,
+     37.0
     ]
    },
    {
     "cls": "person",
     "box": [
-     404.0,
-     349.5,
-     42.0,
-     94.2
+     208.0,
+     125.0,
+     10.0,
+     26.0
     ]
    },
    {
     "cls": "person",
     "box": [
-     435.4,
-     293.1,
-     50.4,
-     127.8
+     228.0,
+     105.0,
+     37.0,
+     39.0
+    ]
+   },
+   {
+    "cls": "person",
+    "box": [
+     346.0,
+     121.0,
+     24.0,
+     36.0
+    ]
+   },
+   {
+    "cls": "person",
+    "box": [
+     372.0,
+     123.0,
+     16.0,
+     25.0
+    ]
+   },
+   {
+    "cls": "person",
+    "box": [
+     400.0,
+     97.0,
+     56.0,
+     92.0
+    ]
+   },
+   {
+    "cls": "person",
+    "box": [
+     486.0,
+     111.0,
+     56.0,
+     107.0
+    ]
+   },
+   {
+    "cls": "person",
+    "box": [
+     568.0,
+     137.0,
+     16.0,
+     24.0
+    ]
+   },
+   {
+    "cls": "person",
+    "box": [
+     580.0,
+     112.0,
+     59.0,
+     220.0
     ]
    }
   ],
   "credit": {
-   "source": "COCO 2017 val (Lin et al. 2014), originally from Flickr",
-   "cocoUrl": "http://images.cocodataset.org/val2017/000000274272.jpg",
-   "flickrPhotoId": "8234130537",
-   "flickrUrl": "https://www.flickr.com/photo.gne?id=8234130537",
+   "author": "Antonio Tajuelo",
+   "authorUrl": "https://www.flickr.com/people/antoniotajuelo/",
+   "photoTitle": "Un Día en Madrid 11",
+   "sourceUrl": "https://www.flickr.com/photos/antoniotajuelo/4296398930",
    "licence": "CC BY 2.0",
    "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
-   "dateCaptured": "2013-11-16 18:53:18"
+   "dataset": "Open Images V4 test b2e0d37fac6ecbc4"
   }
  },
  {
-  "id": "000000538364",
-  "title": "Night junction",
-  "alt": "A police motorbike at a lit junction after dark.",
-  "file": "samples/000000538364.jpg",
+  "id": "21e56947aa6c2595",
+  "scene": "road",
+  "title": "Motorway from the car",
+  "alt": "A view from the driver's seat on an interstate: a dump truck and cars under overhead exit signs.",
+  "file": "samples/21e56947aa6c2595.jpg",
   "width": 640,
-  "height": 480,
+  "height": 427,
   "gt": [
    {
-    "cls": "car",
+    "cls": "truck",
     "box": [
-     519.2,
-     145.6,
-     68.1,
-     88.8
+     247.2,
+     255.6,
+     106.8,
+     87.7
     ]
    },
    {
     "cls": "car",
     "box": [
-     261.5,
-     138.4,
-     138.8,
-     130.2
+     128.0,
+     297.2,
+     70.8,
+     49.3
+    ]
+   },
+   {
+    "cls": "truck",
+    "box": [
+     373.6,
+     286.4,
+     96.0,
+     92.1
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     0.0,
+     304.4,
+     5.6,
+     3.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     44.0,
+     302.8,
+     17.2,
+     4.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     82.8,
+     302.0,
+     14.0,
+     4.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     96.8,
+     302.0,
+     15.6,
+     4.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     216.0,
+     302.0,
+     40.0,
+     29.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     342.8,
+     293.2,
+     18.8,
+     29.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     359.2,
+     300.0,
+     12.8,
+     14.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     369.6,
+     285.2,
+     101.6,
+     90.9
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     408.4,
+     299.2,
+     12.0,
+     8.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     584.4,
+     300.8,
+     26.4,
+     10.4
+    ]
+   }
+  ],
+  "credit": {
+   "author": "Garrett",
+   "authorUrl": "https://www.flickr.com/people/countylemonade/",
+   "photoTitle": "southbound I-15 at 11400 South – ¼ mi to exit 292",
+   "sourceUrl": "https://www.flickr.com/photos/countylemonade/5915677205",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
+   "dataset": "Open Images V4 train 21e56947aa6c2595"
+  }
+ },
+ {
+  "id": "33f7c1d7e4d0aea4",
+  "scene": "road",
+  "title": "Mixed traffic",
+  "alt": "A cyclist, a motorbike, a bus and cars sharing a city street with a bike lane.",
+  "file": "samples/33f7c1d7e4d0aea4.jpg",
+  "width": 640,
+  "height": 480,
+  "gt": [
+   {
+    "cls": "bicycle",
+    "box": [
+     150.8,
+     262.0,
+     234.8,
+     166.0
+    ]
+   },
+   {
+    "cls": "person",
+    "box": [
+     186.8,
+     153.6,
+     96.0,
+     293.6
     ]
    },
    {
     "cls": "motorcycle",
     "box": [
-     300.9,
-     173.7,
-     278.3,
-     216.8
+     3.2,
+     158.0,
+     130.8,
+     180.4
+    ]
+   },
+   {
+    "cls": "bicycle",
+    "box": [
+     605.6,
+     172.0,
+     34.0,
+     61.2
     ]
    },
    {
     "cls": "person",
     "box": [
-     45.3,
-     122.3,
-     38.9,
-     145.8
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     593.5,
-     120.9,
-     46.5,
-     218.1
-    ]
-   },
-   {
-    "cls": "bench",
-    "box": [
-     102.6,
-     167.5,
-     53.4,
-     32.2
-    ]
-   },
-   {
-    "cls": "handbag",
-    "box": [
-     34.3,
-     142.3,
-     28.1,
-     75.1
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     270.5,
-     127.4,
-     22.2,
-     52.5
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     356.7,
-     123.9,
-     8.8,
-     14.2
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     371.1,
-     127.6,
-     5.9,
-     10.7
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     385.1,
-     130.7,
-     8.8,
-     9.6
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     400.4,
+     35.2,
      128.4,
-     9.2,
-     8.7
+     83.6,
+     164.4
     ]
    },
    {
     "cls": "person",
     "box": [
-     347.8,
-     127.9,
-     6.9,
-     9.4
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     375.2,
+     610.0,
      140.8,
-     134.2,
-     241.3
+     29.6,
+     82.0
     ]
    },
    {
-    "cls": "person",
+    "cls": "car",
     "box": [
      0.0,
-     111.8,
-     43.2,
-     160.7
+     130.4,
+     132.8,
+     122.4
     ]
    },
    {
     "cls": "car",
     "box": [
-     483.3,
-     143.7,
-     33.1,
-     12.3
+     77.6,
+     166.0,
+     23.2,
+     24.8
     ]
    },
    {
     "cls": "car",
     "box": [
-     480.2,
-     155.6,
-     76.1,
-     85.1
+     125.6,
+     174.4,
+     38.0,
+     33.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     276.0,
+     132.4,
+     228.4,
+     169.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     443.2,
+     130.0,
+     126.4,
+     119.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     548.0,
+     157.2,
+     69.6,
+     56.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     602.0,
+     154.8,
+     15.6,
+     46.8
     ]
    }
   ],
   "credit": {
-   "source": "COCO 2017 val (Lin et al. 2014), originally from Flickr",
-   "cocoUrl": "http://images.cocodataset.org/val2017/000000538364.jpg",
-   "flickrPhotoId": "7933423348",
-   "flickrUrl": "https://www.flickr.com/photo.gne?id=7933423348",
+   "author": "EURIST e.V.",
+   "authorUrl": "https://www.flickr.com/people/38607288@N03/",
+   "photoTitle": "Stockholm Mixed Traffic",
+   "sourceUrl": "https://www.flickr.com/photos/38607288@N03/3836106807",
    "licence": "CC BY 2.0",
    "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
-   "dateCaptured": "2013-11-15 19:00:10"
+   "dataset": "Open Images V4 train 33f7c1d7e4d0aea4"
   }
  },
  {
-  "id": "000000393226",
-  "title": "Crossing",
-  "alt": "A pedestrian crossing in front of an ice-cream van.",
-  "file": "samples/000000393226.jpg",
+  "id": "00010bf498b64bab",
+  "scene": "road",
+  "title": "Rainy night",
+  "alt": "A wet street at night with a minibus, cars, neon signs and traffic lights.",
+  "file": "samples/00010bf498b64bab.jpg",
   "width": 640,
-  "height": 480,
+  "height": 360,
   "gt": [
-   {
-    "cls": "car",
-    "box": [
-     0.0,
-     209.3,
-     38.8,
-     43.1
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     38.5,
-     207.4,
-     65.8,
-     39.7
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     454.1,
-     207.5,
-     49.9,
-     17.5
-    ]
-   },
-   {
-    "cls": "truck",
-    "box": [
-     131.6,
-     118.7,
-     286.9,
-     193.1
-    ]
-   },
-   {
-    "cls": "truck",
-    "box": [
-     507.9,
-     190.3,
-     128.3,
-     89.0
-    ]
-   },
    {
     "cls": "traffic light",
     "box": [
-     486.2,
-     123.8,
-     9.0,
+     0.0,
+     128.1,
+     20.0,
      15.6
     ]
    },
    {
     "cls": "traffic light",
     "box": [
-     586.4,
-     109.3,
-     12.9,
-     21.7
+     7.6,
+     147.0,
+     9.2,
+     10.0
     ]
    },
    {
     "cls": "traffic light",
     "box": [
-     507.0,
-     173.4,
-     6.3,
-     9.8
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     94.3,
-     193.7,
-     59.7,
-     143.8
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     405.7,
-     209.1,
-     24.2,
-     13.6
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     481.1,
-     206.5,
-     54.5,
-     18.7
+     60.0,
+     152.6,
+     17.2,
+     9.2
     ]
    },
    {
     "cls": "traffic light",
     "box": [
-     449.2,
-     163.3,
-     7.2,
-     13.9
+     284.0,
+     153.4,
+     18.8,
+     18.0
     ]
    },
    {
     "cls": "traffic light",
     "box": [
-     495.2,
-     173.1,
-     8.7,
-     9.5
-    ]
-   },
-   {
-    "cls": "traffic light",
-    "box": [
-     432.4,
-     175.0,
-     11.1,
-     10.1
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     429.3,
-     202.6,
-     51.4,
-     22.1
-    ]
-   }
-  ],
-  "credit": {
-   "source": "COCO 2017 val (Lin et al. 2014), originally from Flickr",
-   "cocoUrl": "http://images.cocodataset.org/val2017/000000393226.jpg",
-   "flickrPhotoId": "7321339838",
-   "flickrUrl": "https://www.flickr.com/photo.gne?id=7321339838",
-   "licence": "CC BY 2.0",
-   "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
-   "dateCaptured": "2013-11-17 20:36:07"
-  }
- },
- {
-  "id": "000000138979",
-  "title": "Bus stop",
-  "alt": "A city bus, an SUV and people at a stop.",
-  "file": "samples/000000138979.jpg",
-  "width": 640,
-  "height": 426,
-  "gt": [
-   {
-    "cls": "car",
-    "box": [
-     312.4,
-     174.1,
-     327.6,
-     246.4
+     322.0,
+     132.9,
+     11.6,
+     32.0
     ]
    },
    {
     "cls": "bus",
     "box": [
-     75.6,
-     88.3,
-     564.4,
-     293.9
+     100.0,
+     96.9,
+     137.6,
+     157.0
     ]
    },
    {
     "cls": "person",
     "box": [
-     186.5,
-     186.1,
-     45.2,
-     46.8
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     76.6,
-     216.2,
-     48.3,
-     106.7
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     48.8,
-     225.9,
-     39.2,
-     149.3
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     292.2,
-     179.0,
-     49.7,
-     64.1
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     182.9,
-     204.4,
-     16.6,
-     17.6
-    ]
-   }
-  ],
-  "credit": {
-   "source": "COCO 2017 val (Lin et al. 2014), originally from Flickr",
-   "cocoUrl": "http://images.cocodataset.org/val2017/000000138979.jpg",
-   "flickrPhotoId": "8149448889",
-   "flickrUrl": "https://www.flickr.com/photo.gne?id=8149448889",
-   "licence": "CC BY 2.0",
-   "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
-   "dateCaptured": "2013-11-17 00:36:42"
-  }
- },
- {
-  "id": "000000392722",
-  "title": "Village green",
-  "alt": "A double-decker bus by a lane of houses.",
-  "file": "samples/000000392722.jpg",
-  "width": 640,
-  "height": 423,
-  "gt": [
-   {
-    "cls": "car",
-    "box": [
-     396.9,
-     268.6,
-     36.4,
-     21.1
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     375.0,
-     268.6,
-     27.5,
-     18.3
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     354.8,
-     267.9,
-     21.7,
-     17.1
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     333.6,
-     263.5,
-     22.3,
-     19.5
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     313.9,
-     268.4,
-     40.1,
-     26.3
-    ]
-   },
-   {
-    "cls": "car",
-    "box": [
-     300.7,
-     264.9,
-     21.3,
-     26.2
-    ]
-   },
-   {
-    "cls": "bus",
-    "box": [
-     426.8,
-     143.5,
-     213.2,
-     199.6
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     456.1,
-     251.7,
-     29.6,
-     93.9
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     533.8,
-     251.2,
-     41.0,
-     116.9
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     318.7,
-     258.2,
-     21.6,
-     64.2
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     580.8,
-     252.6,
-     44.7,
-     130.2
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     279.8,
-     264.8,
-     9.6,
-     23.7
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     510.9,
-     250.8,
-     14.8,
-     15.1
-    ]
-   },
-   {
-    "cls": "backpack",
-    "box": [
-     323.3,
-     269.2,
-     15.1,
-     19.1
-    ]
-   },
-   {
-    "cls": "handbag",
-    "box": [
-     570.9,
-     270.4,
-     17.5,
-     60.4
-    ]
-   }
-  ],
-  "credit": {
-   "source": "COCO 2017 val (Lin et al. 2014), originally from Flickr",
-   "cocoUrl": "http://images.cocodataset.org/val2017/000000392722.jpg",
-   "flickrPhotoId": "9953419346",
-   "flickrUrl": "https://www.flickr.com/photo.gne?id=9953419346",
-   "licence": "CC BY 2.0",
-   "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
-   "dateCaptured": "2013-11-16 19:30:46"
-  }
- },
- {
-  "id": "000000314251",
-  "title": "Scooters",
-  "alt": "Scooters on a tree-lined avenue.",
-  "file": "samples/000000314251.jpg",
-  "width": 640,
-  "height": 480,
-  "gt": [
-   {
-    "cls": "motorcycle",
-    "box": [
-     44.0,
-     432.9,
-     63.4,
-     46.0
-    ]
-   },
-   {
-    "cls": "motorcycle",
-    "box": [
-     113.1,
-     348.1,
-     28.6,
-     39.4
-    ]
-   },
-   {
-    "cls": "motorcycle",
-    "box": [
-     228.1,
-     340.2,
-     23.3,
-     35.9
-    ]
-   },
-   {
-    "cls": "motorcycle",
-    "box": [
-     218.4,
-     320.2,
-     10.6,
-     16.9
-    ]
-   },
-   {
-    "cls": "motorcycle",
-    "box": [
-     196.2,
-     335.3,
-     16.8,
-     28.6
-    ]
-   },
-   {
-    "cls": "motorcycle",
-    "box": [
-     288.3,
-     316.2,
-     9.1,
-     16.2
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     226.4,
-     306.9,
-     27.2,
-     59.6
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     72.6,
-     338.4,
-     57.3,
-     130.3
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     116.7,
-     313.3,
-     28.2,
-     60.4
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     144.3,
-     307.0,
-     16.9,
-     28.4
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     196.2,
-     307.4,
-     22.5,
+     305.6,
+     175.8,
+     17.2,
      44.4
     ]
    },
    {
-    "cls": "person",
+    "cls": "car",
     "box": [
-     186.0,
-     306.1,
-     13.4,
-     25.5
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     259.3,
-     303.8,
-     12.5,
-     18.4
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     217.1,
-     303.3,
-     15.3,
-     20.9
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     41.0,
-     341.9,
-     83.0,
-     130.5
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     286.4,
-     304.1,
-     18.2,
-     23.5
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     314.0,
-     297.1,
-     15.0,
-     32.5
-    ]
-   },
-   {
-    "cls": "person",
-    "box": [
-     152.3,
-     313.0,
-     37.2,
-     68.2
-    ]
-   },
-   {
-    "cls": "motorcycle",
-    "box": [
-     152.2,
-     355.1,
-     29.3,
-     42.1
-    ]
-   },
-   {
-    "cls": "motorcycle",
-    "box": [
-     187.3,
-     331.3,
-     10.4,
-     24.9
+     16.8,
+     177.0,
+     90.4,
+     47.3
     ]
    },
    {
     "cls": "car",
     "box": [
-     243.8,
-     300.4,
-     16.7,
-     12.4
+     370.4,
+     179.4,
+     75.6,
+     62.1
     ]
    }
   ],
   "credit": {
-   "source": "COCO 2017 val (Lin et al. 2014), originally from Flickr",
-   "cocoUrl": "http://images.cocodataset.org/val2017/000000314251.jpg",
-   "flickrPhotoId": "6623822161",
-   "flickrUrl": "https://www.flickr.com/photo.gne?id=6623822161",
+   "author": "David Yan",
+   "authorUrl": "https://www.flickr.com/people/20990774@N08/",
+   "photoTitle": "Rainy night, Fortress Hill, Hong Kong",
+   "sourceUrl": "https://www.flickr.com/photos/20990774@N08/5008327205",
    "licence": "CC BY 2.0",
    "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
-   "dateCaptured": "2013-11-15 16:38:27"
+   "dataset": "Open Images V4 train 00010bf498b64bab"
   }
  },
  {
-  "id": "000000278705",
-  "title": "Skaters",
-  "alt": "Skateboarders crossing a street of parked cars.",
-  "file": "samples/000000278705.jpg",
+  "id": "0061ec6e9576b520",
+  "scene": "road",
+  "title": "Wet crossing",
+  "alt": "A rain-soaked crossing with an SUV, parked cars and a pedestrian.",
+  "file": "samples/0061ec6e9576b520.jpg",
+  "width": 639,
+  "height": 478,
+  "gt": [
+   {
+    "cls": "bicycle",
+    "box": [
+     388.2,
+     358.9,
+     250.4,
+     118.7
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     0.0,
+     230.6,
+     28.4,
+     42.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     117.0,
+     240.6,
+     199.3,
+     90.3
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     291.5,
+     247.8,
+     79.5,
+     39.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     367.0,
+     252.6,
+     65.9,
+     29.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     424.9,
+     249.4,
+     25.2,
+     24.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     467.7,
+     247.0,
+     32.7,
+     26.4
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     496.4,
+     250.2,
+     24.0,
+     20.0
+    ]
+   }
+  ],
+  "credit": {
+   "author": "watashiwani",
+   "authorUrl": "https://www.flickr.com/people/yukochatulapoly/",
+   "photoTitle": "Flyering with Yukimi, it started pouring Frisy June 10th, The heaviest rain I have ever seen.",
+   "sourceUrl": "https://www.flickr.com/photos/yukochatulapoly/5829196120",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
+   "dataset": "Open Images V4 train 0061ec6e9576b520"
+  }
+ },
+ {
+  "id": "18602f2c57536823",
+  "scene": "road",
+  "title": "Fog",
+  "alt": "Trucks and cars on a road in thick fog.",
+  "file": "samples/18602f2c57536823.jpg",
+  "width": 640,
+  "height": 427,
+  "gt": [
+   {
+    "cls": "truck",
+    "box": [
+     90.6,
+     244.7,
+     102.9,
+     105.8
+    ]
+   },
+   {
+    "cls": "truck",
+    "box": [
+     269.0,
+     190.8,
+     141.6,
+     181.4
+    ]
+   },
+   {
+    "cls": "truck",
+    "box": [
+     388.0,
+     256.0,
+     90.6,
+     88.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     87.8,
+     264.5,
+     102.9,
+     84.1
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     270.0,
+     245.6,
+     137.8,
+     125.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     385.1,
+     229.6,
+     91.6,
+     112.4
+    ]
+   }
+  ],
+  "credit": {
+   "author": "Oregon Department of Transportation",
+   "authorUrl": "https://www.flickr.com/people/oregondot/",
+   "photoTitle": "Follow Me",
+   "sourceUrl": "https://www.flickr.com/photos/oregondot/20689719500",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
+   "dataset": "Open Images V4 test 18602f2c57536823"
+  }
+ },
+ {
+  "id": "fa37ea9d12a22493",
+  "scene": "road",
+  "title": "Motorway from the roadside",
+  "alt": "A curving motorway seen from a bridge, cars and vans under a gantry sign.",
+  "file": "samples/fa37ea9d12a22493.jpg",
   "width": 640,
   "height": 480,
   "gt": [
    {
     "cls": "car",
     "box": [
-     8.6,
-     135.1,
-     306.3,
-     137.0
+     584.4,
+     330.0,
+     51.6,
+     67.2
     ]
    },
    {
     "cls": "car",
     "box": [
-     454.0,
-     147.1,
-     109.4,
-     119.2
+     43.2,
+     385.6,
+     90.8,
+     87.6
     ]
    },
    {
-    "cls": "person",
+    "cls": "car",
     "box": [
-     94.0,
-     115.2,
-     101.9,
-     174.2
+     86.8,
+     152.4,
+     9.2,
+     8.4
     ]
    },
    {
-    "cls": "skateboard",
+    "cls": "car",
     "box": [
-     101.3,
-     277.4,
-     87.4,
-     24.5
+     108.4,
+     167.2,
+     13.2,
+     10.0
     ]
    },
    {
-    "cls": "skateboard",
+    "cls": "car",
     "box": [
-     339.1,
-     309.6,
-     101.4,
-     28.4
+     113.2,
+     160.8,
+     10.0,
+     5.6
     ]
    },
    {
-    "cls": "person",
+    "cls": "car",
     "box": [
-     360.6,
-     117.7,
-     150.5,
-     217.8
+     128.4,
+     154.0,
+     9.6,
+     10.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     131.6,
+     164.0,
+     15.6,
+     12.4
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     150.4,
+     173.2,
+     18.4,
+     11.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     154.8,
+     156.4,
+     13.2,
+     6.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     167.2,
+     220.0,
+     24.0,
+     24.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     168.8,
+     158.8,
+     9.2,
+     10.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     176.8,
+     155.6,
+     10.0,
+     7.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     183.6,
+     155.6,
+     9.2,
+     7.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     211.6,
+     164.0,
+     12.4,
+     13.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     220.0,
+     198.8,
+     18.0,
+     13.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     230.8,
+     167.2,
+     14.8,
+     10.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     248.8,
+     165.6,
+     14.8,
+     10.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     263.6,
+     163.2,
+     7.6,
+     9.2
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     278.8,
+     166.4,
+     9.6,
+     10.8
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     318.4,
+     172.4,
+     14.8,
+     9.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     328.4,
+     201.2,
+     21.2,
+     18.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     362.8,
+     202.0,
+     22.4,
+     15.6
     ]
    }
   ],
   "credit": {
-   "source": "COCO 2017 val (Lin et al. 2014), originally from Flickr",
-   "cocoUrl": "http://images.cocodataset.org/val2017/000000278705.jpg",
-   "flickrPhotoId": "2875114693",
-   "flickrUrl": "https://www.flickr.com/photo.gne?id=2875114693",
+   "author": "Mikey",
+   "authorUrl": "https://www.flickr.com/people/raver_mikey/",
+   "photoTitle": "M56 Motorway, Wythenshawe (2/2)",
+   "sourceUrl": "https://www.flickr.com/photos/raver_mikey/7369397522",
    "licence": "CC BY 2.0",
    "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
-   "dateCaptured": "2013-11-20 11:20:36"
+   "dataset": "Open Images V4 train fa37ea9d12a22493"
+  }
+ },
+ {
+  "id": "0a42a536fb382157",
+  "scene": "road",
+  "title": "Roundabout from above",
+  "alt": "A roundabout seen from a high camera, with small cars and a bus.",
+  "file": "samples/0a42a536fb382157.jpg",
+  "width": 640,
+  "height": 480,
+  "gt": [
+   {
+    "cls": "car",
+    "box": [
+     0.0,
+     136.0,
+     16.0,
+     16.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     0.0,
+     220.0,
+     33.0,
+     28.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     92.0,
+     140.0,
+     45.0,
+     15.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     144.0,
+     147.0,
+     38.0,
+     16.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     200.0,
+     157.0,
+     44.0,
+     14.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     236.0,
+     402.0,
+     56.0,
+     23.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     271.0,
+     422.0,
+     54.0,
+     21.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     351.0,
+     394.0,
+     42.0,
+     25.0
+    ]
+   }
+  ],
+  "credit": {
+   "author": "Bogdan Migulski",
+   "authorUrl": "https://www.flickr.com/people/migulski/",
+   "photoTitle": "Traffic Circle Decorated with Red Flowers and Fountain, Malaga, Spain",
+   "sourceUrl": "https://www.flickr.com/photos/migulski/3191793788",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
+   "dataset": "Open Images V4 test 0a42a536fb382157"
+  }
+ },
+ {
+  "id": "033bf776569d6538",
+  "scene": "road",
+  "title": "Flooded car park",
+  "alt": "Pickups and cars in a flooded supermarket car park.",
+  "file": "samples/033bf776569d6538.jpg",
+  "width": 640,
+  "height": 480,
+  "gt": [
+   {
+    "cls": "truck",
+    "box": [
+     238.8,
+     223.1,
+     165.0,
+     110.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     502.5,
+     210.6,
+     113.1,
+     42.5
+    ]
+   },
+   {
+    "cls": "truck",
+    "box": [
+     129.4,
+     194.4,
+     73.1,
+     36.9
+    ]
+   },
+   {
+    "cls": "truck",
+    "box": [
+     173.7,
+     198.1,
+     146.9,
+     49.4
+    ]
+   },
+   {
+    "cls": "truck",
+    "box": [
+     318.1,
+     209.4,
+     121.2,
+     39.4
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     0.0,
+     204.4,
+     9.4,
+     14.4
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     0.0,
+     219.4,
+     19.4,
+     20.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     58.1,
+     202.5,
+     43.8,
+     30.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     185.6,
+     201.9,
+     40.0,
+     10.6
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     287.5,
+     202.5,
+     37.5,
+     15.0
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     314.4,
+     202.5,
+     93.7,
+     26.9
+    ]
+   },
+   {
+    "cls": "car",
+    "box": [
+     600.0,
+     213.7,
+     39.4,
+     41.3
+    ]
+   }
+  ],
+  "credit": {
+   "author": "Luca Masters",
+   "authorUrl": "https://www.flickr.com/people/lkbm/",
+   "photoTitle": "Wal*Mart Parking Lot",
+   "sourceUrl": "https://www.flickr.com/photos/35518575@N00/50541827",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0/",
+   "dataset": "Open Images V4 train 033bf776569d6538"
   }
  }
 ]

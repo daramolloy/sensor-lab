@@ -81,7 +81,7 @@ test('every preset renders and the detector keeps running', async ({ page }) => 
 
 test('credits page lists every sample image with its licence, and the model licence', async ({ page }) => {
   await page.goto('./credits.html');
-  await expect(page.locator('#credits li')).toHaveCount(8);
+  await expect(page.locator('#credits li')).toHaveCount(10);
   await expect(page.locator('#credits li').first()).toContainText('CC BY 2.0');
   await expect(page.locator('main')).toContainText('Apache License 2.0');
 });
