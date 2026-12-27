@@ -9,7 +9,7 @@ export interface KltOptions { corners?: number; quality?: number; minDistance?: 
 
 /** Shi-Tomasi corners: minimum eigenvalue of the 7 x 7 structure tensor, local maxima, spaced by minDistance. */
 export function goodFeatures(img: Gray, o: KltOptions = {}): [number, number][] {
-  const max = o.corners ?? 500, quality = o.quality ?? 0.01, minD = o.minDistance ?? 8;
+  const max = o.corners ?? 400, quality = o.quality ?? 0.01, minD = o.minDistance ?? 8;
   const g = blur(img, 1);
   const { w, h, data } = g;
   const B = 12;
@@ -58,6 +58,18 @@ export function goodFeatures(img: Gray, o: KltOptions = {}): [number, number][] 
   return out;
 }
 
+/** Central-difference gradients of one pyramid level. */
+function gradients(g: Gray): [Gray, Gray] {
+  const { w, h, data } = g;
+  const gx = new Float32Array(w * h), gy = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    gx[i] = 0.5 * (data[y * w + Math.min(x + 1, w - 1)] - data[y * w + Math.max(x - 1, 0)]);
+    gy[i] = 0.5 * (data[Math.min(y + 1, h - 1) * w + x] - data[Math.max(y - 1, 0) * w + x]);
+  }
+  return [{ w, h, data: gx }, { w, h, data: gy }];
+}
+
 function pyramid(g: Gray, levels: number): Gray[] {
   const p = [g];
   for (let l = 1; l < levels; l++) p.push(half(p[l - 1]));
@@ -68,8 +80,9 @@ export interface LkResult { points: [number, number][]; status: boolean[] }
 
 /** Pyramidal Lucas-Kanade: where each point of `a` went in `b`. */
 export function lkTrack(a: Gray, b: Gray, pts: [number, number][], o: KltOptions = {}, pyrs?: [Gray[], Gray[]]): LkResult {
-  const L = o.levels ?? 4, r = o.window ?? 10, iters = o.iterations ?? 30;
+  const L = o.levels ?? 4, r = o.window ?? 7, iters = o.iterations ?? 20;
   const [pa, pb] = pyrs ?? [pyramid(a, L), pyramid(b, L)];
+  const grads = pa.map(gradients);
   const n = (2 * r + 1) ** 2;
   const T = new Float32Array(n), Ix = new Float32Array(n), Iy = new Float32Array(n);
   const points: [number, number][] = [], status: boolean[] = [];
@@ -84,8 +97,8 @@ export function lkTrack(a: Gray, b: Gray, pts: [number, number][], o: KltOptions
       for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++, k++) {
         const x = ux + i, y = uy + j;
         T[k] = sample(A, x, y);
-        Ix[k] = 0.5 * (sample(A, x + 1, y) - sample(A, x - 1, y));
-        Iy[k] = 0.5 * (sample(A, x, y + 1) - sample(A, x, y - 1));
+        Ix[k] = sample(grads[l][0], x, y);
+        Iy[k] = sample(grads[l][1], x, y);
         gxx += Ix[k] * Ix[k]; gxy += Ix[k] * Iy[k]; gyy += Iy[k] * Iy[k];
       }
       const det = gxx * gyy - gxy * gxy;
@@ -101,7 +114,7 @@ export function lkTrack(a: Gray, b: Gray, pts: [number, number][], o: KltOptions
         }
         const ex = (gyy * bx - gxy * by) / det, ey = (gxx * by - gxy * bx) / det;
         dx += ex; dy += ey;
-        if (ex * ex + ey * ey < 1e-4 * 1e-2) break;
+        if (ex * ex + ey * ey < 1e-4) break; // 0.01 px
       }
       if (l > 0) { gx = 2 * (gx + dx); gy = 2 * (gy + dy); }
     }
