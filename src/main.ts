@@ -60,7 +60,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'optics', title: 'Lens', stage: 'scene', open: true, extra: 'optics', controls: [
-      { kind: 'range', path: 'defocus', label: 'Defocus (disc radius)', min: 0, max: 8, step: 0.1, unit: ' px' },
+      { kind: 'range', path: 'defocus', label: 'Defocus (disc radius)', min: 0, max: 10, step: 0.1, unit: ' px' },
       { kind: 'range', path: 'sigma', label: 'Aberration (Gaussian σ)', min: 0, max: 4, step: 0.05, unit: ' px' },
       { kind: 'range', path: 'chromaLong', label: 'Axial colour (R/B defocus)', min: 0, max: 3, step: 0.1, unit: ' px' },
       { kind: 'range', path: 'chromaLat', label: 'Lateral colour (R/B scale)', min: -8, max: 8, step: 0.5, fmt: (v) => `${v.toFixed(1)}‰` },
@@ -125,6 +125,7 @@ const SECTIONS: Section[] = [
       { kind: 'range', path: 'sharpenRadius', label: 'Sharpen radius', min: 0.5, max: 3, step: 0.1, unit: ' px' },
       { kind: 'check', path: 'tone', label: 'Tone curve' },
       { kind: 'check', path: 'gamma', label: 'sRGB gamma' },
+      { kind: 'range', path: 'gammaExp', label: 'Gamma exponent (0.45 ≈ sRGB; 4th of 8 ISP blocks for harm)', min: 0.1, max: 2, step: 0.01, fmt: (v) => v.toFixed(2) },
       { kind: 'select', path: 'undistort', label: 'Undistort (rectify the lens)', options: [['off', 'Off'], ['crop', 'Crop: no black border'], ['full', 'Full view: keep every pixel']] },
       { kind: 'range', path: 'contrast', label: 'Contrast', min: 0.5, max: 2, step: 0.01, fmt: (v) => v.toFixed(2) },
       { kind: 'range', path: 'saturation', label: 'Saturation', min: 0, max: 2, step: 0.01, fmt: (v) => v.toFixed(2) },

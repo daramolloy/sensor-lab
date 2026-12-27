@@ -375,6 +375,7 @@ vec4 run(ivec2 p) {
   c = max(mix(vec3(y), c, U[0].w), 0.0);
   if (U[0].x > 0.5) c = vec3(tn(c.r), tn(c.g), tn(c.b));
   if (U[0].y > 0.5) c = vec3(l2s(c.r), l2s(c.g), l2s(c.b));
+  if (U[1].x > 0.0 && U[1].x != 1.0) c = pow(clamp(c, 0.0, 1.0), vec3(U[1].x));
   c = clamp((c - 0.5) * U[0].z + 0.5, 0.0, 1.0);
   return vec4(c, 1.0);
 }`,
@@ -746,6 +747,7 @@ fn run(p: vec2i) -> vec4f {
   c = max(mix(vec3f(y), c, U[0].w), vec3f(0.0));
   if (U[0].x > 0.5) { c = vec3f(tn(c.r), tn(c.g), tn(c.b)); }
   if (U[0].y > 0.5) { c = vec3f(l2s(c.r), l2s(c.g), l2s(c.b)); }
+  if (U[1].x > 0.0 && U[1].x != 1.0) { c = pow(clamp(c, vec3f(0.0), vec3f(1.0)), vec3f(U[1].x)); }
   c = clamp((c - 0.5) * U[0].z + 0.5, vec3f(0.0), vec3f(1.0));
   return vec4f(c, 1.0);
 }`,

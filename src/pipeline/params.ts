@@ -65,6 +65,7 @@ export interface Params {
     sharpenRadius: number;
     tone: boolean;
     gamma: boolean;
+    gammaExp: number; // gamma exponent (0.45 = sRGB-like, the ISP study's default; range 0.1-2.0)
     undistort: Undistort; // rectify the lens distortion: off, crop (no black border) or full view
     contrast: number;
     saturation: number;
@@ -92,7 +93,7 @@ export const DEFAULTS: Params = {
   isp: {
     black: true, demosaic: 'mhc', wb: true, wbShift: 0, gainEv: 0, ccm: true, ccmStrength: 1,
     denoise: false, denoiseStrength: 0.6, denoiseRange: 0.06, sharpen: true, sharpenAmount: 0.4, sharpenRadius: 1,
-    tone: true, gamma: true, undistort: 'off', contrast: 1, saturation: 1,
+    tone: true, gamma: true, gammaExp: 0.45, undistort: 'off', contrast: 1, saturation: 1,
   },
 };
 
@@ -135,7 +136,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'night', name: 'Night',
-    story: 'About 0.25% of daylight. A 33 ms exposure and x16 analogue gain still leave the image 1.6 stops dark, so the ISP adds +1.5 EV of digital gain. That brings back the brightness, not the photons: shot noise rises and confidence falls.',
+    story: 'About 0.25% of daylight. A 33 ms exposure and x16 analogue gain still leave the image 1.6 stops dark, so the ISP adds +1.5 EV of digital gain. That brings back the brightness, not the photons: shot noise rises, so watch the recall, not just the boxes. This model has no motion blur, so a longer exposure looks free; on a moving road it is not, which is why a roadside dataset (G-MIND) raised the gain instead. (The papers behind this tool were recorded in daylight; low light is the demo\'s extrapolation.)',
     params: merge(DEFAULTS, { ...LOW_LIGHT, isp: { denoise: true, denoiseStrength: 0.5, gainEv: NIGHT_GAIN } }),
   },
   {
@@ -145,8 +146,8 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'over-sharpened', name: 'Over-sharpened',
-    story: 'Heavy unsharp masking, extra contrast and saturation. Crisp to the eye, with halos and amplified noise that the detector never saw in training.',
-    params: merge(DEFAULTS, { isp: { sharpenAmount: 3, sharpenRadius: 1.6, contrast: 1.35, saturation: 1.5 }, sensor: { light: -0.8, exposureMs: 12.6, gain: 2 } }),
+    story: 'Heavy unsharp masking and extra contrast. Crisp to the eye, with halos and amplified noise that the detector never saw in training. A published ISP study ranked heavy sharpening and contrast boosts among the worst settings for detection; a mild boost can help.',
+    params: merge(DEFAULTS, { isp: { sharpenAmount: 3, sharpenRadius: 1.6, contrast: 1.35, saturation: 1.2 }, sensor: { light: -0.8, exposureMs: 12.6, gain: 2 } }),
   },
   {
     id: 'for-humans', name: 'Tuned for humans',
@@ -158,12 +159,25 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'for-ai', name: 'Tuned for AI',
-    story: 'Same capture, tuned for the detector: light denoise, no sharpening halos, neutral contrast and colour. Noisier to the eye, closer to the training data in the ways that matter.',
+    story: 'Same capture, tuned for the detector: light denoise, only mild sharpening, neutral contrast and colour. Noisier to the eye, closer to the training data in the ways that matter. A published roadside-camera study found that moderate sharpening can help a detector, so a little is kept. Neither ISP study tested low light, so this preset is an extrapolation.',
     params: merge(DEFAULTS, {
       ...LOW_LIGHT,
-      isp: { gainEv: NIGHT_GAIN, denoise: true, denoiseStrength: 0.35, denoiseRange: 0.05, sharpen: false, contrast: 1, saturation: 1 },
+      isp: { gainEv: NIGHT_GAIN, denoise: true, denoiseStrength: 0.35, denoiseRange: 0.05, sharpen: true, sharpenAmount: 0.4, sharpenRadius: 1, contrast: 1, saturation: 1 },
     }),
   },
+  // The lens ladder: MTF50 at the image centre (system MTF: lens, diffraction and pixel) set to the values
+  // measured in the lens-blur paper (Molloy et al. 2024): a good lens (the model's maximum, 0.22 cy/px),
+  // nominal focus 0.121, +0.5 lambda defocus 0.084 and +1.5 lambda 0.041. Radii from the app's own MTF.
+  ...([
+    ['ladder-good', 'Lens 0.22', 0.57, 'a good lens, about the best the paper\'s three-element lens model reaches'],
+    ['ladder-nominal', 'Lens 0.12', 2.39, 'the paper\'s lens at nominal focus'],
+    ['ladder-defocused', 'Lens 0.084', 3.8, 'the same lens half a wavelength out of focus'],
+    ['ladder-bad', 'Lens 0.041', 8.17, 'one and a half wavelengths out of focus, the worst case in the paper'],
+  ] as const).map(([id, name, defocus, what]): Preset => ({
+    id, name,
+    story: `Lens ladder: centre MTF50 ${name.slice(5)} cycles/pixel, ${what}. These are MTF50 values measured in the lens-blur paper: at these levels, small distant objects go first. The paper blurred real raw images with a simulated lens and used other detectors, so expect the trend, not its numbers.`,
+    params: merge(DEFAULTS, { optics: { defocus } }),
+  })),
   {
     id: 'wide-angle', name: 'Cheap wide-angle',
     story: 'A low-cost wide-angle lens with strong barrel distortion: straight lines bow outwards and objects near the edges are squeezed. The detector reads this distorted image. Turn on Undistort in the ISP to see what rectification recovers, and what it costs: stretched, softer edges (crop) or black borders (full view). Show the grid to see the geometry.',

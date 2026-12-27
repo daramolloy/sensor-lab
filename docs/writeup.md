@@ -46,7 +46,9 @@ Presets tell the stories: **Clean**, **Cheap lens**, **Night**, **Rain**, **Over
 
 - **Cheap lens**, then drag *Defocus* up slowly. MTF50 falls and distant, small objects disappear first, while large ones hold on for longer. The lens blur paper below studies this effect on safety-critical classes.
 - **Night**, then switch *Denoise* off and on, and change the *Bit depth*. Brightness is not the problem; photons are.
-- **Tuned for humans** against **Tuned for AI**. The first looks cleaner. Check which one the detector prefers on each sample, and why there may be no single answer.
+- **Tuned for humans** against **Tuned for AI**. The first looks cleaner. Check which one the detector prefers on each sample, and why there may be no single answer. YOLOX-nano is in neither ISP paper, so their model-specific findings do not transfer to it.
+- **Demosaic**: switch between bilinear and Malvar-He-Cutler. The MTF changes more than the detections do: the ISP paper ranked the demosaicing algorithm least harmful of the eight blocks it varied, while the end-of-line MTF paper showed it shifts the measured MTF peak.
+- **Lens 0.22** down to **Lens 0.041**: a ladder of centre MTF50 values measured in the lens-blur paper, from a good lens to one and a half wavelengths of defocus.
 - **Rain**: then close the *Aperture* to f/11 and watch the drops on the cover glass come into focus as small inverted views of the street. Lengthen the exposure time and the near streaks grow; raise the rain rate and the far veil thickens.
 
 ![The rain preset at f/11: the drops on the cover glass are nearer focus, and each shows an inverted view with a dark rim](./screens/rain-f11.png)
@@ -56,10 +58,12 @@ Presets tell the stories: **Clean**, **Cheap lens**, **Night**, **Rain**, **Over
 
 - D. Molloy et al., [Impact of ISP Tuning on Object Detection](https://doi.org/10.3390/jimaging9120260), *Journal of Imaging* 9(12):260, 2023.
 - D. Molloy et al., [Analysis of the Impact of Lens Blur on Safety-Critical Automotive Object Detection](https://doi.org/10.1109/ACCESS.2023.3348663), *IEEE Access* 12, 2024.
-- D. Geever, T. Brophy, D. Molloy et al., [A Study on the Impact of Rain on Object Detection for Automotive Applications](https://research.universityofgalway.ie/en/publications/a-study-on-the-impact-of-rain-on-object-detection-for-automotive-/), *IEEE OJVT* 6, 2025.
-- D. Geever, T. Brophy, D. Molloy et al., [ISP Tuning for Improved Image Quality in Machine Vision](https://www.researchgate.net/publication/381234276), *Electronic Imaging* 36, 2024.
+- D. Geever, T. Brophy, D. Molloy et al., [A Study on the Impact of Rain on Object Detection for Automotive Applications](https://doi.org/10.1109/OJVT.2025.3566251), *IEEE OJVT* 6, 2025.
+- D. Geever, T. Brophy, D. Molloy et al., [ISP Tuning for Improved Image Quality in Machine Vision](https://doi.org/10.2352/ei.2024.36.9.iqsp-257), *Electronic Imaging* 36, 2024.
+- Lin, Mullins, D. Molloy et al., [Optimizing Camera Exposure Time for Automotive Applications](https://doi.org/10.3390/s24165135), *Sensors* 24(16):5135, 2024. TODO add the authors' initials
+- D. Molloy et al., [G-MIND](https://doi.org/10.1109/OJVT.2025.3648251), *IEEE OJVT* 7, 2026. TODO add the full title
 - B. Deegan, D. Molloy et al., The Influence of Bayer Demosaic Algorithms on Spatiotemporal Frequency Response Measurements, *IEEE Access* 12, 2024. TODO add link
-- [The Influence of Image Capture and Processing on MTF for End of Line Test and Validation](https://doi.org/10.2352/ei.2023.35.16.avm-126), *Electronic Imaging* 2023.
+- B. Deegan, D. Molloy et al., [The Influence of Image Capture and Processing on MTF for End of Line Test and Validation](https://doi.org/10.2352/ei.2023.35.16.avm-126), *Electronic Imaging* 2023.
 - D. Geever, T. Brophy, D. Molloy et al., [Information Capacity as a Predictor of Perception Performance](https://doi.org/10.1109/OJVT.2026.3655075), *IEEE OJVT*, 2026.
 - J. Cahill, D. Geever, L. McMahon, D. Molloy et al., [The Impact of Lossy Compression on Raw Bayer Images in the Automotive Environment](https://doi.org/10.1109/OJVT.2026.3734600), *IEEE OJVT*, 2026.
 - D. Jakab et al., [SS-SFR: Synthetic Scenes Spatial Frequency Response on Virtual KITTI and Degraded Automotive Simulations for Object Detection](https://arxiv.org/abs/2407.15646), 2024.
@@ -67,6 +71,10 @@ Presets tell the stories: **Clean**, **Cheap lens**, **Night**, **Rain**, **Over
 
 ## Limits
 
-This is a teaching tool, not a camera model you should tune a product against. The scene starts as an sRGB JPEG, so the "raw" is an approximation; the field-dependent blur is a few blended Gaussian zones, not a ray-traced lens; the uniform rain veil assumes one typical scene distance (60 m); noise is Gaussian-approximated Poisson plus read noise, without fixed-pattern noise, dark current or lens shading; rain streaks are placed procedurally on a grid, with physical lengths, widths and brightness. YOLOX-nano is a small model and its mistakes are its own. The numbers on screen come from one image at a time, so treat them as a demonstration, not a benchmark.
+This is a teaching tool, not a camera model you should tune a product against. The scene starts as an sRGB JPEG, so the "raw" is an approximation; the field-dependent blur is a few blended Gaussian zones, not a ray-traced lens (the lens-blur paper shows what that omits: field curvature and astigmatism change which part of the image is sharpest, so a slightly defocused lens can beat nominal focus for small objects in some places); the uniform rain veil assumes one typical scene distance (60 m); noise is Gaussian-approximated Poisson plus read noise, without fixed-pattern noise, dark current or lens shading; rain streaks are placed procedurally on a grid, with physical lengths, widths and brightness. No motion blur or rolling shutter, so the exposure-versus-gain trade-off is only half modelled. YOLOX-nano is a small model and its mistakes are its own; it is not one of the models in the papers. The numbers on screen come from one image at a time, so treat them as a demonstration, not a benchmark.
 
-TODO: add a sentence on what the papers found, in your own words, and check the list above against your publication page.
+## What my papers found
+
+Blur costs small objects far more than large ones: averaged over six detectors, large pedestrians scored 82% AP and small ones 48%, and the gap widened with defocus (Molloy et al. 2024). Changing one ISP setting at a time, performance slid gradually away from the human-tuned default, with contrast, sharpening, denoising and gamma hurting most, and the demosaicing algorithm least; most of the extra errors were missed objects, and small ones suffered first (Molloy et al. 2023). Yet some sharpening can help a detector, so there is no single "right" ISP (Geever et al. 2024). In simulation, the useful exposure window shrinks fast for small, moving targets (Lin et al. 2024). This tool lets you test those ideas on your own images, with different, smaller models, so the numbers will not match the papers.
+
+<!-- TODO: check this paragraph is in your own words, and the list above against your publication page. -->

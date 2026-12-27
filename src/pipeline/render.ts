@@ -264,7 +264,8 @@ export class Pipeline {
       this.pass('denoise', [cur], this.U([1.6, i.denoiseRange, i.denoiseStrength, 3]), nxt);
       swap();
     }
-    this.pass('tone', [cur], this.U([i.tone ? 1 : 0, i.gamma ? 1 : 0, i.contrast, i.saturation]), nxt);
+    // gamma exponent g: the sRGB curve is close to x^0.45, so raising it to g / 0.45 gives about x^g
+    this.pass('tone', [cur], this.U([i.tone ? 1 : 0, i.gamma ? 1 : 0, i.contrast, i.saturation], [i.gammaExp / 0.45, 0, 0, 0]), nxt);
     swap();
     const o = p.optics;
     const rectify = i.undistort !== 'off' && !isIdentity(o);
